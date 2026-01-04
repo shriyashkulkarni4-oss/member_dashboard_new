@@ -1,0 +1,275 @@
+import { useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Download, Search, Filter, Calendar as CalendarIcon } from "lucide-react";
+import { Calendar } from "../ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { toast } from "sonner@2.0.3";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
+
+interface Transaction {
+  id: string;
+  date: string;
+  type: string;
+  amount: number;
+  status: "verified" | "pending";
+  category: string;
+}
+
+interface MyLedgerProps {
+  transactions: Transaction[];
+  financials: any;
+}
+
+export function MyLedger({ transactions, financials }: MyLedgerProps) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterStatus, setFilterStatus] = useState("all");
+  const [dateFrom, setDateFrom] = useState<Date>();
+  const [dateTo, setDateTo] = useState<Date>();
+
+  // Filter transactions
+  const filteredTransactions = transactions.filter(transaction => {
+    const matchesSearch = transaction.type.toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCategory = filterCategory === "all" || transaction.category === filterCategory;
+    const matchesStatus = filterStatus === "all" || transaction.status === filterStatus;
+    return matchesSearch && matchesCategory && matchesStatus;
+  });
+
+  // Calculate monthly breakdown
+  const monthlyData = [
+    { month: "May", savings: 2000, repayments: 4000 },
+    { month: "Jun", savings: 2000, repayments: 4000 },
+    { month: "Jul", savings: 2000, repayments: 4000 },
+    { month: "Aug", savings: 2000, repayments: 4000 },
+    { month: "Sep", savings: 2000, repayments: 4000 },
+    { month: "Oct", savings: 2000, repayments: 4000 },
+  ];
+
+  // Category breakdown
+  const categoryData = [
+    { name: "Savings", value: 24000, color: "#14b8a6" },
+    { name: "Loan Repayments", value: 8000, color: "#3b82f6" },
+    { name: "Interest Earned", value: 2100, color: "#10b981" },
+  ];
+
+  const handleExport = () => {
+    toast.success("Statement exported successfully!");
+  };
+
+  return (
+    <div className="max-w-[1600px] mx-auto space-y-6">
+      {/* Summary Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-gray-600">Total Contributed</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl text-gray-900">₹{financials.totalContributed.toLocaleString('en-IN')}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-gray-600">Total Savings</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl text-teal-600">₹{financials.totalSavings.toLocaleString('en-IN')}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-gray-600">Interest Earned</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl text-green-600">₹{financials.interestEarned.toLocaleString('en-IN')}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm text-gray-600">Loan Balance</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl text-blue-600">₹{financials.loanBalance.toLocaleString('en-IN')}</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Monthly Breakdown */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Monthly Activity</CardTitle>
+            <CardDescription>Your savings and repayments over time</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={monthlyData}>
+                <CartesianGrid strokeDasharray="3 3" />
+                <XAxis dataKey="month" />
+                <YAxis />
+                <Tooltip />
+                <Legend />
+                <Bar dataKey="savings" fill="#14b8a6" name="Savings" />
+                <Bar dataKey="repayments" fill="#3b82f6" name="Repayments" />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* Category Breakdown */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Financial Breakdown</CardTitle>
+            <CardDescription>Distribution of your contributions</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ResponsiveContainer width="100%" height={300}>
+              <PieChart>
+                <Pie
+                  data={categoryData}
+                  cx="50%"
+                  cy="50%"
+                  labelLine={false}
+                  label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
+                  outerRadius={100}
+                  fill="#8884d8"
+                  dataKey="value"
+                >
+                  {categoryData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Transaction Table with Filters */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <CardTitle>Transaction History</CardTitle>
+              <CardDescription>Complete record of all your transactions</CardDescription>
+            </div>
+            <Button onClick={handleExport} className="gap-2">
+              <Download className="w-4 h-4" />
+              Export Statement
+            </Button>
+          </div>
+
+          {/* Filters */}
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mt-6">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+              <Input
+                placeholder="Search transactions..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+
+            <Select value={filterCategory} onValueChange={setFilterCategory}>
+              <SelectTrigger>
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Categories</SelectItem>
+                <SelectItem value="Savings">Savings</SelectItem>
+                <SelectItem value="Loan">Loan Repayment</SelectItem>
+                <SelectItem value="Attendance">Attendance</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select value={filterStatus} onValueChange={setFilterStatus}>
+              <SelectTrigger>
+                <SelectValue placeholder="Status" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Status</SelectItem>
+                <SelectItem value="verified">Verified</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="gap-2">
+                  <CalendarIcon className="w-4 h-4" />
+                  Date Range
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="w-auto p-0" align="end">
+                <Calendar
+                  mode="single"
+                  selected={dateFrom}
+                  onSelect={setDateFrom}
+                />
+              </PopoverContent>
+            </Popover>
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Date</TableHead>
+                <TableHead>Type</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead className="text-center">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredTransactions.length > 0 ? (
+                filteredTransactions.map((transaction) => (
+                  <TableRow key={transaction.id}>
+                    <TableCell>{transaction.date}</TableCell>
+                    <TableCell>{transaction.type}</TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{transaction.category}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {transaction.amount > 0 ? `₹${transaction.amount.toLocaleString('en-IN')}` : '-'}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Badge 
+                        variant={transaction.status === "verified" ? "default" : "secondary"}
+                        className={
+                          transaction.status === "verified" 
+                            ? "bg-green-100 text-green-800 hover:bg-green-100" 
+                            : "bg-yellow-100 text-yellow-800 hover:bg-yellow-100"
+                        }
+                      >
+                        {transaction.status === "verified" ? "Verified" : "Pending"}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : (
+                <TableRow>
+                  <TableCell colSpan={5} className="text-center text-gray-500 py-8">
+                    No transactions found
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

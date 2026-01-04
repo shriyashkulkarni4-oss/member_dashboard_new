@@ -1,0 +1,376 @@
+import { useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
+import { Button } from "../ui/button";
+import { Badge } from "../ui/badge";
+import { Progress } from "../ui/progress";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Label } from "../ui/label";
+import { Textarea } from "../ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Calculator, TrendingUp, CheckCircle2, Clock, AlertCircle, Plus } from "lucide-react";
+import { toast } from "sonner@2.0.3";
+import { Slider } from "../ui/slider";
+
+interface Loan {
+  id: string;
+  amount: number;
+  disbursed: string;
+  purpose: string;
+  emi: number;
+  remaining: number;
+  nextDue: string;
+  status: "active" | "completed" | "pending";
+}
+
+interface LoanManagementProps {
+  loans: Loan[];
+  trustScore: number;
+  savings: number;
+}
+
+export function LoanManagement({ loans, trustScore, savings }: LoanManagementProps) {
+  const [isApplyDialogOpen, setIsApplyDialogOpen] = useState(false);
+  const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
+  const [loanAmount, setLoanAmount] = useState(10000);
+  const [loanTenure, setLoanTenure] = useState(12);
+  
+  const [loanApplication, setLoanApplication] = useState({
+    amount: "",
+    purpose: "",
+    tenure: "",
+    description: ""
+  });
+
+  const interestRate = 12; // Annual interest rate
+
+  const calculateEMI = (principal: number, tenure: number) => {
+    const monthlyRate = interestRate / 12 / 100;
+    const emi = (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) / 
+                (Math.pow(1 + monthlyRate, tenure) - 1);
+    return Math.round(emi);
+  };
+
+  const calculateEligibility = () => {
+    const maxLoan = savings * 2; // Can borrow up to 2x savings
+    const trustScoreMultiplier = trustScore >= 90 ? 1.2 : trustScore >= 80 ? 1.1 : 1.0;
+    return Math.round(maxLoan * trustScoreMultiplier);
+  };
+
+  const eligibleAmount = calculateEligibility();
+  const emi = calculateEMI(loanAmount, loanTenure);
+  const totalPayable = emi * loanTenure;
+  const totalInterest = totalPayable - loanAmount;
+
+  const handleApplyLoan = () => {
+    if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+    toast.success("Loan application submitted successfully! It will be reviewed in the next meeting.");
+    setIsApplyDialogOpen(false);
+    setLoanApplication({ amount: "", purpose: "", tenure: "", description: "" });
+  };
+
+  return (
+    <div className="max-w-[1600px] mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex justify-between items-start">
+        <div>
+          <h2 className="text-3xl text-gray-900 mb-2">Loan Management</h2>
+          <p className="text-gray-600">Manage your loans and explore new opportunities</p>
+        </div>
+        <div className="flex gap-3">
+          <Dialog open={isCalculatorOpen} onOpenChange={setIsCalculatorOpen}>
+            <DialogTrigger asChild>
+              <Button variant="outline" className="gap-2">
+                <Calculator className="w-4 h-4" />
+                EMI Calculator
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>Loan EMI Calculator</DialogTitle>
+                <DialogDescription>
+                  Calculate your monthly installments and plan your loan
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-6">
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <Label>Loan Amount</Label>
+                      <span className="text-sm">₹{loanAmount.toLocaleString('en-IN')}</span>
+                    </div>
+                    <Slider
+                      value={[loanAmount]}
+                      onValueChange={([value]) => setLoanAmount(value)}
+                      min={5000}
+                      max={eligibleAmount}
+                      step={1000}
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex justify-between">
+                      <Label>Tenure (Months)</Label>
+                      <span className="text-sm">{loanTenure} months</span>
+                    </div>
+                    <Slider
+                      value={[loanTenure]}
+                      onValueChange={([value]) => setLoanTenure(value)}
+                      min={3}
+                      max={24}
+                      step={1}
+                      className="w-full"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
+                  <div>
+                    <p className="text-sm text-gray-600">Monthly EMI</p>
+                    <p className="text-2xl text-teal-600">₹{emi.toLocaleString('en-IN')}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">Total Interest</p>
+                    <p className="text-2xl text-orange-600">₹{totalInterest.toLocaleString('en-IN')}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">Total Payable</p>
+                    <p className="text-2xl text-gray-900">₹{totalPayable.toLocaleString('en-IN')}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-gray-600">Interest Rate</p>
+                    <p className="text-2xl text-gray-900">{interestRate}% p.a.</p>
+                  </div>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={isApplyDialogOpen} onOpenChange={setIsApplyDialogOpen}>
+            <DialogTrigger asChild>
+              <Button className="gap-2">
+                <Plus className="w-4 h-4" />
+                Apply for Loan
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Apply for New Loan</DialogTitle>
+                <DialogDescription>
+                  Submit your loan application for group review
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="loan-amount">Loan Amount (₹) *</Label>
+                  <Input
+                    id="loan-amount"
+                    type="number"
+                    placeholder="20000"
+                    value={loanApplication.amount}
+                    onChange={(e) => setLoanApplication({ ...loanApplication, amount: e.target.value })}
+                  />
+                  <p className="text-xs text-gray-500">
+                    You are eligible for up to ₹{eligibleAmount.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="loan-purpose">Loan Purpose *</Label>
+                  <Select 
+                    value={loanApplication.purpose}
+                    onValueChange={(value) => setLoanApplication({ ...loanApplication, purpose: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select purpose" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="business">Business/Livelihood</SelectItem>
+                      <SelectItem value="education">Education</SelectItem>
+                      <SelectItem value="medical">Medical Emergency</SelectItem>
+                      <SelectItem value="agriculture">Agriculture</SelectItem>
+                      <SelectItem value="home">Home Improvement</SelectItem>
+                      <SelectItem value="other">Other</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="loan-tenure">Repayment Tenure (Months) *</Label>
+                  <Select 
+                    value={loanApplication.tenure}
+                    onValueChange={(value) => setLoanApplication({ ...loanApplication, tenure: value })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select tenure" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="6">6 months</SelectItem>
+                      <SelectItem value="12">12 months</SelectItem>
+                      <SelectItem value="18">18 months</SelectItem>
+                      <SelectItem value="24">24 months</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="loan-description">Description</Label>
+                  <Textarea
+                    id="loan-description"
+                    placeholder="Provide details about how you plan to use this loan..."
+                    value={loanApplication.description}
+                    onChange={(e) => setLoanApplication({ ...loanApplication, description: e.target.value })}
+                    rows={3}
+                  />
+                </div>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setIsApplyDialogOpen(false)}>Cancel</Button>
+                <Button onClick={handleApplyLoan}>Submit Application</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
+
+      {/* Eligibility Card */}
+      <Card className="bg-gradient-to-br from-teal-50 to-blue-50 border-teal-200">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-teal-600" />
+            Your Loan Eligibility
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <p className="text-sm text-gray-600 mb-1">Maximum Eligible Amount</p>
+              <p className="text-3xl text-teal-600">₹{eligibleAmount.toLocaleString('en-IN')}</p>
+              <p className="text-xs text-gray-500 mt-1">Based on your savings and trust score</p>
+            </div>
+            <div>
+              <p className="text-sm text-gray-600 mb-1">Trust Score</p>
+              <p className="text-3xl text-gray-900">{trustScore}</p>
+              <div className="flex items-center gap-2 mt-1">
+                <Progress value={trustScore} className="h-2 flex-1" />
+                <span className="text-xs text-gray-500">{trustScore}%</span>
+              </div>
+            </div>
+            <div>
+              <p className="text-sm text-gray-600 mb-1">Interest Rate</p>
+              <p className="text-3xl text-gray-900">{interestRate}%</p>
+              <p className="text-xs text-gray-500 mt-1">Annual interest rate</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Active Loans */}
+      <div className="space-y-4">
+        <h3 className="text-xl text-gray-900">Active Loans</h3>
+        {loans.length > 0 ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {loans.map((loan) => {
+              const repaidPercentage = ((loan.amount - loan.remaining) / loan.amount) * 100;
+              
+              return (
+                <Card key={loan.id}>
+                  <CardHeader>
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <CardTitle>{loan.purpose}</CardTitle>
+                        <CardDescription className="flex items-center gap-2 mt-1">
+                          Disbursed: {loan.disbursed}
+                        </CardDescription>
+                      </div>
+                      <Badge className="bg-green-100 text-green-800">
+                        {loan.status === "active" ? "Active" : "Completed"}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {/* Loan Amount */}
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-sm text-gray-600">Loan Amount</p>
+                        <p className="text-xl text-gray-900">₹{loan.amount.toLocaleString('en-IN')}</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-gray-600">Remaining</p>
+                        <p className="text-xl text-orange-600">₹{loan.remaining.toLocaleString('en-IN')}</p>
+                      </div>
+                    </div>
+
+                    {/* Repayment Progress */}
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-600">Repayment Progress</span>
+                        <span className="text-gray-900">{repaidPercentage.toFixed(1)}%</span>
+                      </div>
+                      <Progress value={repaidPercentage} className="h-3" />
+                    </div>
+
+                    {/* EMI Details */}
+                    <div className="bg-blue-50 p-4 rounded-lg">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm text-gray-600">Monthly EMI</span>
+                        <span className="text-lg text-gray-900">₹{loan.emi.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <Clock className="w-4 h-4 text-orange-600" />
+                        <span className="text-gray-600">Next Due: <span className="text-orange-600">{loan.nextDue}</span></span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        ) : (
+          <Card>
+            <CardContent className="py-12 text-center">
+              <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+              <p className="text-gray-600 mb-4">You don't have any active loans</p>
+              <Button onClick={() => setIsApplyDialogOpen(true)}>Apply for Your First Loan</Button>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+
+      {/* Loan Benefits */}
+      <Card className="border-purple-200 bg-purple-50/30">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <TrendingUp className="w-5 h-5 text-purple-600" />
+            Benefits of SHG Loans
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ul className="space-y-2 text-gray-700">
+            <li className="flex gap-2">
+              <span className="text-purple-600">•</span>
+              <span>Lower interest rates compared to traditional banks and moneylenders</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-purple-600">•</span>
+              <span>Flexible repayment terms decided by the group</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-purple-600">•</span>
+              <span>No collateral required - trust score determines eligibility</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-purple-600">•</span>
+              <span>Quick approval process within the group</span>
+            </li>
+            <li className="flex gap-2">
+              <span className="text-purple-600">•</span>
+              <span>Support from fellow members throughout the repayment journey</span>
+            </li>
+          </ul>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
