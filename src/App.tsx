@@ -44,7 +44,6 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  
   const memberData = {
     name: "Sita Devi",
     groupName: "Pragati Mahila SHG",
@@ -124,20 +123,37 @@ export default function App() {
     { id: "profile" as Page, label: "Profile", icon: User },
   ];
 
+  // const handleLogin = (userType: "member" | "admin", userId: string) => {
+  //   setAuth({
+  //     isAuthenticated: true,
+  //     userType,
+  //     userId
+  //   });
+    
+  //   if (userType === "member") {
+  //     setAppView("member-dashboard");
+  //     setCurrentPage("dashboard");
+  //   } else {
+  //     setAppView("admin-dashboard");
+  //   }
+  // };
   const handleLogin = (userType: "member" | "admin", userId: string) => {
+  if (userType === "member") {
     setAuth({
       isAuthenticated: true,
       userType,
       userId
     });
-    
-    if (userType === "member") {
-      setAppView("member-dashboard");
-      setCurrentPage("dashboard");
-    } else {
-      setAppView("admin-dashboard");
-    }
-  };
+    setAppView("member-dashboard");
+    setCurrentPage("dashboard");
+  }
+
+  if (userType === "admin") {
+    // 🔥 redirect to admin project (LOCAL)
+    window.location.href = "http://localhost:3001";
+  }
+};
+
 
   const handleLogout = () => {
     setAuth({
@@ -200,58 +216,58 @@ export default function App() {
   }
 
   // Render admin dashboard
-  if (appView === "admin-dashboard" && auth.userType === "admin") {
-    return (
-      <div className="min-h-screen bg-gray-50 flex">
-        {/* Admin Sidebar */}
-        <aside className="bg-white border-r border-gray-200 w-64 flex-shrink-0">
-          <div className="p-6">
-            <h1 className="text-teal-600 text-2xl mb-8">SHG Admin</h1>
-            <nav className="space-y-1">
-              <button className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-teal-50 text-teal-700 transition-colors">
-                <Home className="w-5 h-5 flex-shrink-0" />
-                <span>Dashboard</span>
-              </button>
-            </nav>
+  // if (appView === "admin-dashboard" && auth.userType === "admin") {
+  //   return (
+  //     <div className="min-h-screen bg-gray-50 flex">
+  //       {/* Admin Sidebar */}
+  //       <aside className="bg-white border-r border-gray-200 w-64 flex-shrink-0">
+  //         <div className="p-6">
+  //           <h1 className="text-teal-600 text-2xl mb-8">SHG Admin</h1>
+  //           <nav className="space-y-1">
+  //             <button className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-teal-50 text-teal-700 transition-colors">
+  //               <Home className="w-5 h-5 flex-shrink-0" />
+  //               <span>Dashboard</span>
+  //             </button>
+  //           </nav>
             
-            <div className="mt-8">
-              <Button 
-                variant="outline" 
-                className="w-full gap-2"
-                onClick={handleLogout}
-              >
-                <LogOut className="w-4 h-4" />
-                Logout
-              </Button>
-            </div>
-          </div>
-        </aside>
+  //           <div className="mt-8">
+  //             <Button 
+  //               variant="outline" 
+  //               className="w-full gap-2"
+  //               onClick={handleLogout}
+  //             >
+  //               <LogOut className="w-4 h-4" />
+  //               Logout
+  //             </Button>
+  //           </div>
+  //         </div>
+  //       </aside>
 
-        {/* Admin Main Content */}
-        <main className="flex-1 overflow-auto">
-          <header className="bg-white border-b border-gray-200 px-8 py-6 sticky top-0 z-10">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-gray-900 text-2xl">Administrator Portal</h1>
-                <p className="text-gray-600">Manage SHG groups and members</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
-                  <span className="text-purple-700">AD</span>
-                </div>
-              </div>
-            </div>
-          </header>
+  //       {/* Admin Main Content */}
+  //       <main className="flex-1 overflow-auto">
+  //         <header className="bg-white border-b border-gray-200 px-8 py-6 sticky top-0 z-10">
+  //           <div className="flex items-center justify-between">
+  //             <div>
+  //               <h1 className="text-gray-900 text-2xl">Administrator Portal</h1>
+  //               <p className="text-gray-600">Manage SHG groups and members</p>
+  //             </div>
+  //             <div className="flex items-center gap-3">
+  //               <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
+  //                 <span className="text-purple-700">AD</span>
+  //               </div>
+  //             </div>
+  //           </div>
+  //         </header>
 
-          <div className="p-8">
-            <AdminDashboard />
-          </div>
-        </main>
+  //         <div className="p-8">
+  //           <AdminDashboard />
+  //         </div>
+  //       </main>
 
-        <Toaster />
-      </div>
-    );
-  }
+  //       <Toaster />
+  //     </div>
+  //   );
+  // }
 
   // Render member dashboard
   return (
