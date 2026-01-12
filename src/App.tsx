@@ -1,3 +1,8 @@
+import { useEffect } from "react";
+import { onAuthStateChanged } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { auth as firebaseAuth, db } from "./components/firebase";
+
 import { useState } from "react";
 import { Home, BookOpen, User, Target, TrendingUp, GraduationCap, Users, MessageSquare, Award, LogOut } from "lucide-react";
 import { Dashboard } from "./components/pages/Dashboard";
@@ -36,6 +41,9 @@ type AppView = "login" | "signup" | "member-dashboard" | "admin-dashboard";
 
 export default function App() {
   const [appView, setAppView] = useState<AppView>("login");
+  const [memberData, setMemberData] = useState<any>(null);
+  const [loadingMember, setLoadingMember] = useState(true);
+
   const [auth, setAuth] = useState<AuthState>({
     isAuthenticated: false,
     userType: null,
@@ -44,72 +52,112 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  const memberData = {
-    name: "Sita Devi",
-    groupName: "Pragati Mahila SHG",
-    memberSince: "Jan 2023",
-    memberId: "PM-2023-045",
-    trustScore: {
-      total: 92,
-      financial: 38,
-      timeliness: 37,
-      attendance: 17,
-      history: [
-        { month: "May", score: 85 },
-        { month: "Jun", score: 87 },
-        { month: "Jul", score: 89 },
-        { month: "Aug", score: 90 },
-        { month: "Sep", score: 91 },
-        { month: "Oct", score: 92 },
-      ]
-    },
-    financials: {
-      totalSavings: 45000,
-      loanBalance: 12000,
-      monthlyContribution: 500,
-      totalContributed: 24000,
-      interestEarned: 2100
-    },
-    transactions: [
-      { id: "1", date: "28 Oct 2024", type: "Monthly Savings", amount: 500, status: "verified" as const, category: "Savings" },
-      { id: "2", date: "28 Oct 2024", type: "Loan Repayment", amount: 1000, status: "verified" as const, category: "Loan" },
-      { id: "3", date: "28 Oct 2024", type: "Meeting Attendance", amount: 0, status: "verified" as const, category: "Attendance" },
-      { id: "4", date: "21 Oct 2024", type: "Monthly Savings", amount: 500, status: "verified" as const, category: "Savings" },
-      { id: "5", date: "21 Oct 2024", type: "Loan Repayment", amount: 1000, status: "verified" as const, category: "Loan" },
-      { id: "6", date: "14 Oct 2024", type: "Monthly Savings", amount: 500, status: "pending" as const, category: "Savings" },
-      { id: "7", date: "14 Oct 2024", type: "Meeting Attendance", amount: 0, status: "verified" as const, category: "Attendance" },
-      { id: "8", date: "7 Oct 2024", type: "Monthly Savings", amount: 500, status: "verified" as const, category: "Savings" },
-      { id: "9", date: "7 Oct 2024", type: "Loan Repayment", amount: 1000, status: "verified" as const, category: "Loan" },
-      { id: "10", date: "30 Sep 2024", type: "Monthly Savings", amount: 500, status: "verified" as const, category: "Savings" },
-    ],
-    reminders: {
-      nextPaymentDate: "11 Nov 2024",
-      nextPaymentAmount: 1500,
-      nextMeetingDate: "11 Nov 2024, 2:00 PM",
-      nextMeetingLocation: "Community Center, Main Hall"
-    },
-    goals: [
-      { id: "1", name: "Emergency Fund", target: 50000, current: 45000, deadline: "Dec 2024" },
-      { id: "2", name: "Business Expansion", target: 100000, current: 35000, deadline: "Jun 2025" },
-      { id: "3", name: "Children's Education", target: 75000, current: 28000, deadline: "Mar 2025" }
-    ],
-    loans: [
-      { id: "1", amount: 20000, disbursed: "15 Aug 2024", purpose: "Tailoring Equipment", emi: 1000, remaining: 12000, nextDue: "11 Nov 2024", status: "active" as const }
-    ],
-    achievements: [
-      { id: "1", title: "Perfect Attendance", description: "Attended all meetings for 6 months", earned: true, date: "Oct 2024", icon: "👥" },
-      { id: "2", title: "Timely Payer", description: "No late payments for 1 year", earned: true, date: "Sep 2024", icon: "⏰" },
-      { id: "3", title: "Savings Champion", description: "Saved more than ₹40,000", earned: true, date: "Oct 2024", icon: "💰" },
-      { id: "4", title: "Financial Guru", description: "Complete all financial literacy modules", earned: false, date: "", icon: "📚" },
-      { id: "5", title: "Goal Achiever", description: "Reach 3 savings goals", earned: false, date: "", icon: "🎯" }
-    ],
-    groupStats: {
-      totalMembers: 15,
-      averageTrustScore: 87,
-      totalGroupSavings: 675000,
-      activeLoans: 8
+ useEffect(() => {
+      const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
+      if (!user) {
+      setAuth({
+        isAuthenticated: false,
+        userType: null,
+        userId: null
+      });
+      setAppView("login");
+      setMemberData(null);
+      setLoadingMember(false);
+      return;
     }
-  };
+
+    try {
+      // 1️⃣ Get user document
+      const userRef = doc(db, "users", user.uid);
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()) return;
+
+      const userData = userSnap.data();
+
+      // 2️⃣ Get member record inside SHG
+      const memberRef = doc(
+        db,
+        "ShgGroups",
+        userData.shgId,
+        "members",
+        user.uid
+      );
+      const memberRef2 = doc(
+        db,
+        "ShgGroups",userData.shgId
+      );
+      const memberSnap2 = await getDoc(memberRef2);
+      const memberSnap = await getDoc(memberRef);
+      if (!memberSnap.exists()) return;
+
+      const member = memberSnap.data();
+      const member2 = memberSnap2.data();
+      // 3️⃣ Format joined date
+      const joinedDate = member.joinedAt?.toDate();
+      const memberSince = joinedDate
+        ? joinedDate.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            year: "numeric",
+          })
+        : "—";
+
+      // 4️⃣ SET REAL DASHBOARD DATA
+      setMemberData({
+        name: member.name,
+        groupName: member2!.groupName,
+        memberSince,
+        memberId: user.uid.slice(0, 8),
+        trustScore: {
+          total: member.trustScore,
+          financial: 38,
+          timeliness: 37,
+          attendance: 17,
+        },
+        financials: {
+          totalSavings: 45000,
+          loanBalance: 12000,
+          monthlyContribution: 500,
+          totalContributed: 24000,
+          interestEarned: 2100,
+        },
+        transactions: [],
+        reminders: {
+        nextPaymentDate: "",
+        nextPaymentAmount: 0,
+        nextMeetingDate: "",
+        nextMeetingLocation: ""
+      },
+
+        goals: [],
+        loans: [],
+        achievements: [],
+        groupStats: {
+          totalMembers: 0,
+          averageTrustScore: 0,
+          totalGroupSavings: 0,
+          activeLoans: 0,
+        },
+      });
+
+      setAuth({
+        isAuthenticated: true,
+        userType: "member",
+        userId: user.uid
+      });
+      setAppView("member-dashboard");
+      setCurrentPage("dashboard");
+
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingMember(false);
+    }
+  });
+
+  return () => unsubscribe();
+}, []);
+
 
   const navigationItems = [
     { id: "dashboard" as Page, label: "Dashboard", icon: Home },
@@ -137,21 +185,21 @@ export default function App() {
   //     setAppView("admin-dashboard");
   //   }
   // };
-  const handleLogin = (userType: "member" | "admin", userId: string) => {
-  if (userType === "member") {
-    setAuth({
-      isAuthenticated: true,
-      userType,
-      userId
-    });
-    setAppView("member-dashboard");
-    setCurrentPage("dashboard");
-  }
+  const handleLogin = () => {
+  // if (userType === "member") {
+  //   setAuth({
+  //     isAuthenticated: true,
+  //     userType,
+  //     userId
+  //   });
+  //   setAppView("member-dashboard");
+  //   setCurrentPage("dashboard");
+  // }
 
-  if (userType === "admin") {
-    // 🔥 redirect to admin project (LOCAL)
-    window.location.href = "http://localhost:3001";
-  }
+  // if (userType === "admin") {
+  //   // 🔥 redirect to admin project (LOCAL)
+  //   window.location.href = "http://localhost:3001";
+  // }
 };
 
 
@@ -165,6 +213,9 @@ export default function App() {
     setCurrentPage("dashboard");
   };
 
+  const getInitials = (name: string) => {
+    return name.split(" ").map(n => n[0]).join("").toUpperCase();
+  };
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
@@ -191,29 +242,67 @@ export default function App() {
   };
 
   // Render login page
-  if (appView === "login") {
-    return (
-      <>
-        <LoginPage 
-          onLogin={handleLogin}
-          onNavigateToSignup={() => setAppView("signup")}
-        />
-        <Toaster />
-      </>
-    );
-  }
+  // if (appView === "login") {
+  //   return (
+  //     <>
+  //       <LoginPage 
+  //         onLogin={handleLogin}
+  //         onNavigateToSignup={() => setAppView("signup")}
+  //       />
+  //       <Toaster />
+  //     </>
+  //   );
+  // }
 
-  // Render signup page
-  if (appView === "signup") {
-    return (
-      <>
-        <SignupPage 
-          onNavigateToLogin={() => setAppView("login")}
-        />
-        <Toaster />
-      </>
-    );
-  }
+  // // Render signup page
+  // if (appView === "signup") {
+  //   return (
+  //     <>
+  //       <SignupPage 
+  //         onNavigateToLogin={() => setAppView("login")}
+  //       />
+  //       <Toaster />
+  //     </>
+  //   );
+  // }
+
+  // 🔥 SINGLE SOURCE OF TRUTH FOR RENDERING
+
+if (appView === "login") {
+  return (
+    <>
+      <LoginPage
+        onLogin={handleLogin}
+        onNavigateToSignup={() => setAppView("signup")}
+      />
+      <Toaster />
+    </>
+  );
+}
+
+if (appView === "signup") {
+  return (
+    <>
+      <SignupPage onNavigateToLogin={() => setAppView("login")} />
+      <Toaster />
+    </>
+  );
+}
+
+if (loadingMember) {
+  return <div className="p-8">Loading member dashboard...</div>;
+}
+
+if (loadingMember) {
+  return <div className="p-8">Loading member dashboard...</div>;
+}
+
+if (!memberData) {
+  return <div className="p-8">No member data found</div>;
+}
+
+
+  
 
   // Render admin dashboard
   // if (appView === "admin-dashboard" && auth.userType === "admin") {
@@ -268,6 +357,15 @@ export default function App() {
   //     </div>
   //   );
   // }
+
+
+//if (appView === "member-dashboard" && !memberData) {
+ // return <div className="p-8">No member data found</div>;
+//}
+
+
+
+
 
   // Render member dashboard
   return (
@@ -347,7 +445,7 @@ export default function App() {
                 <div className="text-xl text-teal-600">{memberData.trustScore.total}</div>
               </div>
               <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center">
-                <span className="text-teal-700">SD</span>
+                <span className="text-teal-700">{getInitials(memberData.name)}</span>
               </div>
             </div>
           </div>

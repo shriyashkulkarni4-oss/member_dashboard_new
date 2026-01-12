@@ -6,9 +6,14 @@ import { Label } from "../ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Lock, User, Mail } from "lucide-react";
 import { toast } from "sonner@2.0.3";
+import { signInWithEmailAndPassword } from "firebase/auth";
+import { auth } from "../firebase";
+
+
+
 
 interface LoginPageProps {
-  onLogin: (userType: "member" | "admin", userId: string) => void;
+  onLogin: () => void;
   onNavigateToSignup: () => void;
 }
 
@@ -23,39 +28,59 @@ export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
     password: ""
   });
 
-  const handleMemberLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!memberCredentials.memberId || !memberCredentials.password) {
-      toast.error("Please fill in all fields");
-      return;
-    }
+ const handleMemberLogin = async (e: React.FormEvent) => {
+  e.preventDefault();
 
-    // Demo credentials for member
-    if (memberCredentials.memberId === "PM-2023-045" && memberCredentials.password === "member123") {
-      toast.success("Welcome back, Sita Devi!");
-      onLogin("member", memberCredentials.memberId);
-    } else {
-      toast.error("Invalid member ID or password");
-    }
-  };
+  if (!memberCredentials.memberId || !memberCredentials.password) {
+    toast.error("Please fill in all fields");
+    return;
+  }
 
-  const handleAdminLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!adminCredentials.email || !adminCredentials.password) {
-      toast.error("Please fill in all fields");
-      return;
-    }
+  try {
+    /**
+     * IMPORTANT:
+     * Member ID is NOT email.
+     * You must map memberId → email in Firestore.
+     * Example approach used below 👇
+     */
 
-    // Demo credentials for admin
-    if (adminCredentials.email === "admin@shg.com" && adminCredentials.password === "admin123") {
-      toast.success("Welcome back, Administrator!");
-      onLogin("admin", "admin");
-    } else {
-      toast.error("Invalid email or password");
-    }
-  };
+    // TEMP FIX (recommended for now):
+    // Use email login instead of memberId
+    const email = memberCredentials.memberId; // assume user enters email
+
+    const userCred = await signInWithEmailAndPassword(
+      auth,
+      email,
+      memberCredentials.password
+    );
+
+    toast.success("Login successful!");
+    onLogin();
+
+  } catch (error: any) {
+    toast.error("Invalid credentials");
+  }
+};
+
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
+  e.preventDefault();
+
+  try {
+    const userCred = await signInWithEmailAndPassword(
+      auth,
+      adminCredentials.email,
+      adminCredentials.password
+    );
+
+    toast.success("Admin login successful!");
+    onLogin();
+
+  } catch {
+    toast.error("Invalid admin credentials");
+  }
+};
+
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-blue-50 to-purple-50 flex items-center justify-center p-4">
@@ -88,12 +113,12 @@ export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
               <TabsContent value="member">
                 <form onSubmit={handleMemberLogin} className="space-y-4">
                   <div className="space-y-2">
-                    <Label htmlFor="member-id">Member ID</Label>
+                    <Label htmlFor="member-id">Email</Label>
                     <div className="relative">
                       <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
                       <Input
                         id="member-id"
-                        placeholder="PM-2023-045"
+                        placeholder="member@email"
                         value={memberCredentials.memberId}
                         onChange={(e) => setMemberCredentials({ ...memberCredentials, memberId: e.target.value })}
                         className="pl-10"
