@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
 import { Button } from "../ui/button";
 import { Badge } from "../ui/badge";
@@ -11,6 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Calculator, TrendingUp, CheckCircle2, Clock, AlertCircle, Plus } from "lucide-react";
 import { toast } from "sonner@2.0.3";
 import { Slider } from "../ui/slider";
+import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp, query, where, getDocs, orderBy } from "firebase/firestore";
+import { db } from "../firebase";
+import { useAuth } from "../AuthContext"; // adjust path
 
 interface Loan {
   id: string;
@@ -43,6 +46,21 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   });
 
   const interestRate = 12; // Annual interest rate
+  const generateDueDates = (startDate: Date, months: number) => {
+  const dates: { date: Timestamp; paid: boolean }[] = [];
+
+  for (let i = 1; i <= months; i++) {
+    const due = new Date(startDate);
+    due.setMonth(due.getMonth() + i);
+
+    dates.push({
+      date: Timestamp.fromDate(due),
+      paid: false,
+    });
+  }
+
+  return dates;
+};
 
   const calculateEMI = (principal: number, tenure: number) => {
     const monthlyRate = interestRate / 12 / 100;
@@ -57,20 +75,135 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
     return Math.round(maxLoan * trustScoreMultiplier);
   };
 
+  const fetchUserLoans = async () => {
+  const q = query(
+  collection(db, "ShgGroups", shgId!, "loans"),
+  where("memberId", "==", uid)
+);
+
+  const snap = await getDocs(q);
+
+  return snap.docs.map(doc => ({
+    id: doc.id,
+    ...doc.data(),
+  }));
+};
+
   const eligibleAmount = calculateEligibility();
   const emi = calculateEMI(loanAmount, loanTenure);
   const totalPayable = emi * loanTenure;
   const totalInterest = totalPayable - loanAmount;
 
-  const handleApplyLoan = () => {
-    if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
-      toast.error("Please fill in all required fields");
-      return;
+  const { uid, shgId } = useAuth(); // uid + shgId
+const [loans2, setLoans] = useState<any[]>([]);
+const [loadingLoans, setLoadingLoans] = useState(true);
+
+useEffect(() => {
+  if (!uid || !shgId) return;
+
+  const loadLoans = async () => {
+    try {
+      const userLoans = await fetchUserLoans();
+      setLoans(userLoans);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoadingLoans(false);
     }
-    toast.success("Loan application submitted successfully! It will be reviewed in the next meeting.");
+  };
+
+  loadLoans();
+}, [uid, shgId]);
+const mappedLoans = loans2.map((loan) => {
+  const nextDueDate = (() => {
+  if (!loan.dueDates || loan.dueDates.length === 0) return null;
+
+  // NEW FORMAT: { date, paid }
+  if (typeof loan.dueDates[0] === "object" && loan.dueDates[0].date) {
+    return loan.dueDates.find((d: any) => !d.paid)?.date?.toDate?.();
+  }
+
+  // OLD FORMAT: Timestamp[]
+  return loan.dueDates[0]?.toDate?.();
+})();
+
+
+  return {
+    id: loan.id,
+    purpose: loan.purpose,
+    status: loan.status === "ACTIVE" ? "active" : "PENDING",
+
+    amount: loan.principalAmount,
+    remaining: loan.remainingAmount,
+    emi: loan.emiAmount,
+
+    disbursed: loan.startDate?.toDate().toLocaleDateString("en-IN")||"0",
+    nextDue: nextDueDate
+      ? nextDueDate.toLocaleDateString("en-IN")
+      : "—",
+  };
+});
+
+const handleApplyLoan = async () => {
+  if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
+    toast.error("Please fill in all required fields");
+    return;
+  }
+
+  try {
+    const principal = Number(loanApplication.amount);
+    const tenure = Number(loanApplication.tenure);
+    const startDate = new Date();
+    const purpose = loanApplication.purpose
+    const description = loanApplication.description;
+    const monthlyRate = interestRate / 12 / 100;
+    const emi =
+      (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) /
+      (Math.pow(1 + monthlyRate, tenure) - 1);
+
+    const emiAmount = Math.round(emi);
+    const totalPayable = emiAmount * tenure;
+    const memberRef2 = doc(
+            db,
+       "ShgGroups",shgId!
+    );
+    const memberSnap2 = await getDoc(memberRef2);
+    const loanDoc = {
+      adminId: memberSnap2!.data()!.createdBy, // assigned later on approval
+      memberId: uid,
+      
+      principalAmount: principal,
+      interestRate,
+      tenureMonths: tenure,
+      
+      emiAmount,
+      totalPayable,
+      paidAmount: 0,
+      remainingAmount: totalPayable,
+      purpose: purpose,
+      description: description,
+      startDate: Timestamp.fromDate(startDate),
+      dueDates: generateDueDates(startDate, tenure),
+
+      status: "PENDING", // ACTIVE after admin approval
+      createdAt: serverTimestamp(),
+    };
+
+    await addDoc(
+      collection(db, "ShgGroups", shgId!, "loans"),
+      loanDoc
+    );
+
+    toast.success("Loan application submitted successfully!");
     setIsApplyDialogOpen(false);
     setLoanApplication({ amount: "", purpose: "", tenure: "", description: "" });
-  };
+
+  } catch (err) {
+    console.error(err);
+    toast.error("Failed to apply loan");
+  }
+};
+
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-6">
@@ -182,7 +315,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                   <Label htmlFor="loan-purpose">Loan Purpose *</Label>
                   <Select 
                     value={loanApplication.purpose}
-                    onValueChange={(value) => setLoanApplication({ ...loanApplication, purpose: value })}
+                    onValueChange={(value: any) => setLoanApplication({ ...loanApplication, purpose: value })}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select purpose" />
@@ -201,7 +334,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                   <Label htmlFor="loan-tenure">Repayment Tenure (Months) *</Label>
                   <Select 
                     value={loanApplication.tenure}
-                    onValueChange={(value) => setLoanApplication({ ...loanApplication, tenure: value })}
+                    onValueChange={(value: any) => setLoanApplication({ ...loanApplication, tenure: value })}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select tenure" />
@@ -269,9 +402,9 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
       {/* Active Loans */}
       <div className="space-y-4">
         <h3 className="text-xl text-gray-900">Active Loans</h3>
-        {loans.length > 0 ? (
+        {mappedLoans.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {loans.map((loan) => {
+            {mappedLoans.map((loan) => {
               const repaidPercentage = ((loan.amount - loan.remaining) / loan.amount) * 100;
               
               return (
@@ -284,9 +417,22 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                           Disbursed: {loan.disbursed}
                         </CardDescription>
                       </div>
-                      <Badge className="bg-green-100 text-green-800">
-                        {loan.status === "active" ? "Active" : "Completed"}
+                      <Badge
+                        className={
+                          loan.status === "active"
+                            ? "bg-green-100 text-green-800"
+                            : loan.status === "PENDING"
+                            ? "bg-yellow-100 text-yellow-800"
+                            : "bg-gray-100 text-gray-800"
+                        }
+                      >
+                        {loan.status === "active"
+                          ? "Active"
+                          : loan.status === "PENDING"
+                          ? "Pending Approval"
+                          : "Completed"}
                       </Badge>
+
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">

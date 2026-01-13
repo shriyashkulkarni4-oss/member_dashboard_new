@@ -19,6 +19,7 @@ import { SignupPage } from "./components/pages/SignupPage";
 import { AdminDashboard } from "./components/pages/AdminDashboard";
 import { Button } from "./components/ui/button";
 import { Toaster } from "./components/ui/sonner";
+import { AuthContext, AuthData } from "./components/AuthContext";
 
 type Page = 
   | "dashboard" 
@@ -51,7 +52,7 @@ export default function App() {
   });
   const [currentPage, setCurrentPage] = useState<Page>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
-
+  const [authData, setAuthData] = useState<AuthData | null>(null);
  useEffect(() => {
       const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
       if (!user) {
@@ -70,6 +71,8 @@ export default function App() {
       // 1️⃣ Get user document
       const userRef = doc(db, "users", user.uid);
       const userSnap = await getDoc(userRef);
+      const uid = user.uid;
+      const {role, shgId} = userSnap.data()!;
       if (!userSnap.exists()) return;
 
       const userData = userSnap.data();
@@ -145,6 +148,11 @@ export default function App() {
         userType: "member",
         userId: user.uid
       });
+      setAuthData({
+        uid,
+        role,
+        shgId
+      })
       setAppView("member-dashboard");
       setCurrentPage("dashboard");
 
@@ -216,6 +224,7 @@ export default function App() {
   const getInitials = (name: string) => {
     return name.split(" ").map(n => n[0]).join("").toUpperCase();
   };
+
   const renderPage = () => {
     switch (currentPage) {
       case "dashboard":
@@ -369,6 +378,7 @@ if (!memberData) {
 
   // Render member dashboard
   return (
+    <AuthContext.Provider value={authData}>
     <div className="min-h-screen bg-gray-50 flex">
       {/* Left Sidebar Navigation */}
       <aside 
@@ -459,5 +469,6 @@ if (!memberData) {
 
       <Toaster />
     </div>
+    </AuthContext.Provider>
   );
 }
