@@ -1,10 +1,14 @@
-import { useState } from "react";
+
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "../ui/card";
 import { Badge } from "../ui/badge";
 import { Input } from "../ui/input";
 import { Users, Search, TrendingUp, Award, Phone, Mail } from "lucide-react";
 import { Avatar, AvatarFallback } from "../ui/avatar";
 import { Progress } from "../ui/progress";
+import { useEffect, useState } from "react";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
+import { db } from "../firebase";
+
 
 interface Member {
   id: string;
@@ -25,24 +29,10 @@ interface GroupDirectoryProps {
 
 export function GroupDirectory({ groupStats, groupName }: GroupDirectoryProps) {
   const [searchTerm, setSearchTerm] = useState("");
+  const [members, setMembers] = useState<Member[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const members: Member[] = [
-    { id: "1", name: "Sita Devi", role: "Member", trustScore: 92, joinedDate: "Jan 2023", totalSavings: 45000, activeLoan: true, phone: "+91 98765 43210", email: "sita@example.com" },
-    { id: "2", name: "Lakshmi Reddy", role: "President", trustScore: 95, joinedDate: "Jan 2023", totalSavings: 52000, activeLoan: false, phone: "+91 98765 43211", email: "lakshmi@example.com" },
-    { id: "3", name: "Radha Sharma", role: "Secretary", trustScore: 93, joinedDate: "Feb 2023", totalSavings: 48000, activeLoan: true, phone: "+91 98765 43212", email: "radha@example.com" },
-    { id: "4", name: "Meena Patel", role: "Treasurer", trustScore: 94, joinedDate: "Jan 2023", totalSavings: 50000, activeLoan: false, phone: "+91 98765 43213", email: "meena@example.com" },
-    { id: "5", name: "Anjali Kumar", role: "Member", trustScore: 88, joinedDate: "Mar 2023", totalSavings: 42000, activeLoan: true, phone: "+91 98765 43214", email: "anjali@example.com" },
-    { id: "6", name: "Priya Singh", role: "Member", trustScore: 90, joinedDate: "Feb 2023", totalSavings: 46000, activeLoan: false, phone: "+91 98765 43215", email: "priya@example.com" },
-    { id: "7", name: "Sunita Joshi", role: "Member", trustScore: 87, joinedDate: "Apr 2023", totalSavings: 40000, activeLoan: true, phone: "+91 98765 43216", email: "sunita@example.com" },
-    { id: "8", name: "Kavita Desai", role: "Member", trustScore: 89, joinedDate: "Mar 2023", totalSavings: 44000, activeLoan: false, phone: "+91 98765 43217", email: "kavita@example.com" },
-    { id: "9", name: "Neha Gupta", role: "Member", trustScore: 91, joinedDate: "Feb 2023", totalSavings: 47000, activeLoan: true, phone: "+91 98765 43218", email: "neha@example.com" },
-    { id: "10", name: "Asha Verma", role: "Member", trustScore: 85, joinedDate: "May 2023", totalSavings: 38000, activeLoan: false, phone: "+91 98765 43219", email: "asha@example.com" },
-    { id: "11", name: "Geeta Nair", role: "Member", trustScore: 86, joinedDate: "Apr 2023", totalSavings: 41000, activeLoan: true, phone: "+91 98765 43220", email: "geeta@example.com" },
-    { id: "12", name: "Ritu Mehta", role: "Member", trustScore: 88, joinedDate: "Mar 2023", totalSavings: 43000, activeLoan: false, phone: "+91 98765 43221", email: "ritu@example.com" },
-    { id: "13", name: "Pooja Agarwal", role: "Member", trustScore: 90, joinedDate: "Feb 2023", totalSavings: 46000, activeLoan: true, phone: "+91 98765 43222", email: "pooja@example.com" },
-    { id: "14", name: "Deepa Iyer", role: "Member", trustScore: 84, joinedDate: "Jun 2023", totalSavings: 36000, activeLoan: false, phone: "+91 98765 43223", email: "deepa@example.com" },
-    { id: "15", name: "Maya Kapoor", role: "Member", trustScore: 87, joinedDate: "Apr 2023", totalSavings: 42000, activeLoan: true, phone: "+91 98765 43224", email: "maya@example.com" },
-  ];
+
 
   const filteredMembers = members.filter(member =>
     member.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -68,6 +58,73 @@ export function GroupDirectory({ groupStats, groupName }: GroupDirectoryProps) {
     }
   };
 
+  const totalMembers = members.length;
+
+const avgTrustScore =
+  totalMembers === 0
+    ? 0
+    : Math.round(
+        members.reduce((sum, m) => sum + m.trustScore, 0) / totalMembers
+      );
+
+//const topPerformers = members.slice(0, 3);
+if (!groupStats?.shgId) {
+  return <div className="p-6">Loading group information...</div>;
+}
+
+
+  useEffect(() => {
+  if (!groupStats?.shgId) return;
+
+  const fetchMembers = async () => {
+    try {
+      const membersRef = collection(
+        db,
+        "ShgGroups",
+        groupStats.shgId,
+        "members"
+      );
+
+      const q = query(membersRef, orderBy("trustScore", "desc"));
+      const snapshot = await getDocs(q);
+
+      const fetchedMembers: Member[] = snapshot.docs.map(doc => {
+        const data = doc.data();
+
+        return {
+          id: doc.id,
+          name: data.name || "—",
+          role: data.role || "Member",
+          trustScore: data.trustScore || 0,
+          joinedDate: data.joinedAt
+            ? data.joinedAt.toDate().toLocaleDateString("en-IN", {
+                month: "short",
+                year: "numeric",
+              })
+            : "—",
+          totalSavings: data.totalSavings || 0,
+          activeLoan: data.activeLoan || false,
+          phone: data.phone || "—",
+          email: data.email || "—",
+        };
+      });
+
+      setMembers(fetchedMembers);
+    } catch (err) {
+      console.error("Error fetching members", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  fetchMembers();
+}, [groupStats?.shgId]);
+
+
+
+if (loading) {
+  return <div className="p-6">Loading group members...</div>;
+}
   return (
     <div className="max-w-[1600px] mx-auto space-y-6">
       {/* Header */}
@@ -83,7 +140,7 @@ export function GroupDirectory({ groupStats, groupName }: GroupDirectoryProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-600">Total Members</p>
-                <p className="text-2xl text-gray-900">{groupStats.totalMembers}</p>
+                <p className="text-2xl text-gray-900">{totalMembers}</p>
               </div>
               <div className="w-12 h-12 rounded-full bg-teal-100 flex items-center justify-center">
                 <Users className="w-6 h-6 text-teal-600" />
@@ -97,7 +154,7 @@ export function GroupDirectory({ groupStats, groupName }: GroupDirectoryProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-600">Avg Trust Score</p>
-                <p className="text-2xl text-gray-900">{groupStats.averageTrustScore}</p>
+                <p className="text-2xl text-gray-900">{avgTrustScore}</p>
               </div>
               <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
                 <Award className="w-6 h-6 text-blue-600" />

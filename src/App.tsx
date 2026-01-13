@@ -240,7 +240,10 @@ export default function App() {
       case "learning":
         return <FinancialLiteracy />;
       case "group":
-        return <GroupDirectory groupStats={memberData.groupStats} groupName={memberData.groupName} />;
+        return <GroupDirectory
+  groupStats={{ ...memberData.groupStats, shgId: authData?.shgId }}
+  groupName={memberData.groupName}
+/>
       case "messages":
         return <Communication groupName={memberData.groupName} />;
       case "achievements":
