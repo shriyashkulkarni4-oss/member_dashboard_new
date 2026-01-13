@@ -23,7 +23,7 @@ interface Loan {
   emi: number;
   remaining: number;
   nextDue: string;
-  status: "active" | "completed" | "pending";
+  status: "PENDING" | "APPROVED" | "REJECTED";
 }
 
 interface LoanManagementProps {
@@ -131,7 +131,7 @@ const mappedLoans = loans2.map((loan) => {
   return {
     id: loan.id,
     purpose: loan.purpose,
-    status: loan.status === "ACTIVE" ? "active" : "PENDING",
+    status: loan.status,
 
     amount: loan.principalAmount,
     remaining: loan.remainingAmount,
@@ -185,7 +185,7 @@ const handleApplyLoan = async () => {
       startDate: Timestamp.fromDate(startDate),
       dueDates: generateDueDates(startDate, tenure),
 
-      status: "PENDING", // ACTIVE after admin approval
+      status: "PENDING", // APPROVED after admin approval
       createdAt: serverTimestamp(),
     };
 
@@ -399,9 +399,9 @@ const handleApplyLoan = async () => {
         </CardContent>
       </Card>
 
-      {/* Active Loans */}
+      {/* APPROVED Loans */}
       <div className="space-y-4">
-        <h3 className="text-xl text-gray-900">Active Loans</h3>
+        <h3 className="text-xl text-gray-900">APPROVED Loans</h3>
         {mappedLoans.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {mappedLoans.map((loan) => {
@@ -419,18 +419,18 @@ const handleApplyLoan = async () => {
                       </div>
                       <Badge
                         className={
-                          loan.status === "active"
+                          loan.status === "APPROVED"
                             ? "bg-green-100 text-green-800"
-                            : loan.status === "PENDING"
-                            ? "bg-yellow-100 text-yellow-800"
-                            : "bg-gray-100 text-gray-800"
+                            : loan.status === "REJECTED"
+                            ? "bg-orange-600 text-red"
+                            : "bg-yellow-100 text-yellow-800"
                         }
                       >
-                        {loan.status === "active"
-                          ? "Active"
-                          : loan.status === "PENDING"
-                          ? "Pending Approval"
-                          : "Completed"}
+                        {loan.status === "APPROVED"
+                          ? "APPROVED"
+                          : loan.status === "REJECTED"
+                          ? "REJECTED"
+                          : "PENDING"}
                       </Badge>
 
                     </div>
@@ -477,7 +477,7 @@ const handleApplyLoan = async () => {
           <Card>
             <CardContent className="py-12 text-center">
               <AlertCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-              <p className="text-gray-600 mb-4">You don't have any active loans</p>
+              <p className="text-gray-600 mb-4">You don't have any APPROVED loans</p>
               <Button onClick={() => setIsApplyDialogOpen(true)}>Apply for Your First Loan</Button>
             </CardContent>
           </Card>
