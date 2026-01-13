@@ -151,8 +151,10 @@ export default function App() {
       setAuthData({
         uid,
         role,
-        shgId
-      })
+        shgId,
+        name: member.name   // 🔥 ADD THIS
+      });
+
       setAppView("member-dashboard");
       setCurrentPage("dashboard");
 
