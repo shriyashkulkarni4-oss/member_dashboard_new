@@ -6,22 +6,36 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Target, Plus, TrendingUp, Calendar, Award } from "lucide-react";
-import { toast } from "sonner@2.0.3";
-
+import { toast } from "sonner";
+import { useEffect } from "react";
+import { collection, addDoc, doc, updateDoc, onSnapshot } from "firebase/firestore";
+import { db } from "../firebase";
+//  import { useContext } from "react";
+//  import { AuthContext } from "../AuthContext";
+//import { useAuth } from "../AuthContext";
 interface Goal {
   id: string;
-  name: string;
-  target: number;
-  current: number;
-  deadline: string;
+  goalName: string;
+  targetAmount: number;
+  targetDate: string;
+  goalAchieved: boolean;
 }
 
 interface SavingsGoalsProps {
-  goals: Goal[];
   totalSavings: number;
+  userId: string;
 }
 
-export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
+export function SavingsGoals({ totalSavings, userId }: SavingsGoalsProps) {
+
+
+
+//  const authData = useContext(AuthContext);
+ //const {uid} = useAuth() ;
+
+const [goals, setGoals] = useState<Goal[]>([]);
+
+
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [newGoal, setNewGoal] = useState({
     name: "",
@@ -29,26 +43,74 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
     deadline: ""
   });
 
-  const handleCreateGoal = () => {
-    if (!newGoal.name || !newGoal.target || !newGoal.deadline) {
-      toast.error("Please fill in all fields");
-      return;
-    }
-    toast.success("New goal created successfully!");
-    setIsDialogOpen(false);
-    setNewGoal({ name: "", target: "", deadline: "" });
-  };
+ 
+  
 
-  const calculateProgress = (current: number, target: number) => {
-    return Math.min((current / target) * 100, 100);
-  };
+  const handleCreateGoal = async () => {
+  if (!newGoal.name || !newGoal.target || !newGoal.deadline) {
+    toast.error("Please fill in all fields");
+    return;
+  }
+
+  await addDoc(
+    collection(db, "savingGoal", userId, "goals"),
+    {
+      goalName: newGoal.name,
+      targetAmount: Number(newGoal.target),
+      targetDate: newGoal.deadline,
+      goalAchieved: false
+    }
+  );
+
+  toast.success("New goal created!");
+  setIsDialogOpen(false);
+  setNewGoal({ name: "", target: "", deadline: "" });
+};
+
+
 
   const calculateMonthsRemaining = (deadline: string) => {
-    const deadlineDate = new Date(deadline);
-    const today = new Date();
-    const months = Math.ceil((deadlineDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24 * 30));
-    return months;
-  };
+  if (!deadline) return 0;
+
+  const deadlineDate = new Date(deadline);
+  if (isNaN(deadlineDate.getTime())) return 0;
+
+  const today = new Date();
+  return Math.max(
+    0,
+    Math.ceil(
+      (deadlineDate.getTime() - today.getTime()) /
+      (1000 * 60 * 60 * 24 * 30)
+    )
+  );
+};
+
+useEffect(() => {
+  if (!userId) return;
+
+  const goalsRef = collection(db, "savingGoal", userId , "goals");
+
+  const unsubscribe = onSnapshot(goalsRef, (snapshot) => {
+    const fetchedGoals = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    })) as Goal[];
+
+    setGoals(fetchedGoals);
+  });
+
+  return () => unsubscribe();
+}, [userId]);
+
+// ✅ return AFTER all hooks
+if (!userId) {
+  return <div className="p-6">Loading goals...</div>;
+}
+
+  
+
+
+
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-6">
@@ -58,6 +120,9 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
           <h2 className="text-3xl text-gray-900 mb-2">Savings Goals</h2>
           <p className="text-gray-600">Track and achieve your financial milestones</p>
         </div>
+
+    
+        
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button className="gap-2">
@@ -120,7 +185,7 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
               </div>
               <div>
                 <p className="text-sm text-gray-600">Total Savings</p>
-                <p className="text-2xl text-gray-900">₹{totalSavings.toLocaleString('en-IN')}</p>
+                <p className="text-2xl text-gray-900">₹{(totalSavings ?? 0).toLocaleString("en-IN")}</p>
               </div>
             </div>
 
@@ -130,7 +195,8 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
               </div>
               <div>
                 <p className="text-sm text-gray-600">Active Goals</p>
-                <p className="text-2xl text-gray-900">{goals.length}</p>
+                <p className="text-2xl text-gray-900">{goals.filter(g => !g.goalAchieved).length
+}</p>
               </div>
             </div>
 
@@ -141,7 +207,7 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
               <div>
                 <p className="text-sm text-gray-600">Goals Achieved</p>
                 <p className="text-2xl text-gray-900">
-                  {goals.filter(g => g.current >= g.target).length}
+                  {goals.filter(g => g.goalAchieved).length}
                 </p>
               </div>
             </div>
@@ -152,74 +218,72 @@ export function SavingsGoals({ goals, totalSavings }: SavingsGoalsProps) {
       {/* Goals List */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {goals.map((goal) => {
-          const progress = calculateProgress(goal.current, goal.target);
-          const isCompleted = goal.current >= goal.target;
-          const monthsRemaining = calculateMonthsRemaining(goal.deadline);
+  const isCompleted = goal.goalAchieved;
+  const progress = goal.goalAchieved ? 100 : 0;
 
-          return (
-            <Card key={goal.id} className={isCompleted ? "border-green-300 bg-green-50/30" : ""}>
-              <CardHeader>
-                <div className="flex justify-between items-start">
-                  <div>
-                    <CardTitle className="flex items-center gap-2">
-                      {goal.name}
-                      {isCompleted && <Award className="w-5 h-5 text-green-600" />}
-                    </CardTitle>
-                    <CardDescription className="flex items-center gap-2 mt-1">
-                      <Calendar className="w-4 h-4" />
-                      Target: {goal.deadline}
-                      {!isCompleted && monthsRemaining > 0 && (
-                        <span className="text-orange-600">({monthsRemaining} months remaining)</span>
-                      )}
-                    </CardDescription>
-                  </div>
-                  {isCompleted && (
-                    <div className="text-green-600 text-sm px-3 py-1 bg-green-100 rounded-full">
-                      Completed!
-                    </div>
-                  )}
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {/* Progress Bar */}
-                <div className="space-y-2">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-gray-600">Progress</span>
-                    <span className="text-gray-900">{progress.toFixed(1)}%</span>
-                  </div>
-                  <Progress value={progress} className="h-3" />
-                </div>
+  const monthsRemaining = calculateMonthsRemaining(goal.targetDate);
 
-                {/* Amount Details */}
-                <div className="grid grid-cols-2 gap-4 pt-2">
-                  <div>
-                    <p className="text-sm text-gray-600">Current</p>
-                    <p className="text-xl text-teal-600">₹{goal.current.toLocaleString('en-IN')}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Target</p>
-                    <p className="text-xl text-gray-900">₹{goal.target.toLocaleString('en-IN')}</p>
-                  </div>
-                </div>
 
-                {/* Remaining Amount */}
-                {!isCompleted && (
-                  <div className="bg-blue-50 p-3 rounded-lg">
-                    <p className="text-sm text-gray-600">Amount Remaining</p>
-                    <p className="text-lg text-blue-600">
-                      ₹{(goal.target - goal.current).toLocaleString('en-IN')}
-                    </p>
-                    {monthsRemaining > 0 && (
-                      <p className="text-xs text-gray-600 mt-1">
-                        Save ₹{Math.ceil((goal.target - goal.current) / monthsRemaining).toLocaleString('en-IN')}/month to reach your goal
-                      </p>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
+  return (
+    <Card key={goal.id} className={isCompleted ? "border-green-300 bg-green-50/30" : ""}>
+      <CardHeader>
+        <div className="flex justify-between items-start">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              {goal.goalName}
+              {isCompleted && <Award className="w-5 h-5 text-green-600" />}
+            </CardTitle>
+
+            <CardDescription className="flex items-center gap-2 mt-1">
+              <Calendar className="w-4 h-4" />
+              Target: {goal.targetDate}
+              {!isCompleted && monthsRemaining > 0 && (
+                <span className="text-orange-600">
+                  ({monthsRemaining} months remaining)
+                </span>
+              )}
+            </CardDescription>
+          </div>
+
+          {!isCompleted && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                await updateDoc(
+                  doc(db, "savingGoal", userId, "goals" , goal.id),
+                  { goalAchieved: true }
+                );
+              }}
+            >
+              ✓
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-4">
+        <div className="space-y-2">
+          <div className="flex justify-between text-sm">
+            <span className="text-gray-600">Progress</span>
+            <span className="text-gray-900">{progress}%</span>
+          </div>
+          <Progress value={progress} className="h-3" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 pt-2">
+          <div>
+            <p className="text-sm text-gray-600">Target</p>
+            <p className="text-xl text-gray-900">
+              {(goal.targetAmount ?? 0).toLocaleString("en-IN")}
+            </p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+})}
+
       </div>
 
       {/* Tips Section */}

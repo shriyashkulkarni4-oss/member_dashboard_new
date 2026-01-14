@@ -235,8 +235,10 @@ export default function App() {
         return <MyLedger transactions={memberData.transactions} financials={memberData.financials} />;
       case "profile":
         return <ProfilePage memberData={memberData} />;
-      case "goals":
-        return <SavingsGoals goals={memberData.goals} totalSavings={memberData.financials.totalSavings} />;
+    case "goals":
+  
+        return <SavingsGoals totalSavings={memberData.financials.totalSavings ?? 0} userId={auth.userId!}/> ;
+
       case "loans":
         return <LoanManagement loans={memberData.loans} trustScore={memberData.trustScore.total} savings={memberData.financials.totalSavings} />;
       case "learning":
