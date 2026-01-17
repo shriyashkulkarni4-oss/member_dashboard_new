@@ -1,9 +1,14 @@
+import { useEffect, useState } from "react";
+import { collection, onSnapshot, setDoc, doc, serverTimestamp } from "firebase/firestore";
+import { db } from "../firebase";
+import { useAuth } from "../AuthContext";
 import {
   Card,
   CardContent,
   CardHeader,
   CardTitle,
 } from "../ui/card";
+import { Button } from "../ui/button";
 
 interface Round {
   id: string;
@@ -12,11 +17,48 @@ interface Round {
 }
 
 export function MonthlyRound() {
-  // 🔥 TEMP DUMMY DATA (later replace with Firebase)
-  const rounds: Round[] = [
-    { id: "1", roundName: "January", amount: 2000 },
-    { id: "2", roundName: "February", amount: 2500 },
-  ];
+  const { shgId, uid } = useAuth();
+  const [rounds, setRounds] = useState<Round[]>([]);
+
+  // 🔹 Fetch monthly rounds
+  useEffect(() => {
+    if (!shgId) return;
+
+    const unsub = onSnapshot(
+      collection(db, "ShgGroups", shgId, "monthlyRounds"),
+      (snap) => {
+        const data = snap.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })) as Round[];
+
+        setRounds(data);
+      }
+    );
+
+    return () => unsub();
+  }, [shgId]);
+
+  // 🔹 Pay contribution
+  const payContribution = async (round: Round) => {
+    if (!uid || !shgId) return;
+
+    await setDoc(
+      doc(
+        db,
+        "ShgGroups",
+        shgId,
+        "monthlyRounds",
+        round.id,
+        "contributions",
+        uid
+      ),
+      {
+        amountPaid: round.amount,
+        paidAt: serverTimestamp(),
+      }
+    );
+  };
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -43,8 +85,18 @@ export function MonthlyRound() {
                   {round.roundName}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-lg font-semibold text-teal-600">
-                ₹{round.amount.toLocaleString("en-IN")}
+
+              <CardContent className="space-y-4">
+                <div className="text-lg font-semibold text-teal-600">
+                  ₹{round.amount.toLocaleString("en-IN")}
+                </div>
+
+                <Button
+                  className="w-full"
+                  onClick={() => payContribution(round)}
+                >
+                  Pay ₹{round.amount}
+                </Button>
               </CardContent>
             </Card>
           ))}
