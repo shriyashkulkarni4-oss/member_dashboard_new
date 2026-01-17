@@ -20,6 +20,8 @@ import { AdminDashboard } from "./components/pages/AdminDashboard";
 import { Button } from "./components/ui/button";
 import { Toaster } from "./components/ui/sonner";
 import { AuthContext, AuthData } from "./components/AuthContext";
+import { Wallet } from "lucide-react";
+import { MonthlyRound } from "./components/pages/MonthlyRound";
 
 type Page = 
   | "dashboard" 
@@ -27,6 +29,7 @@ type Page =
   | "profile" 
   | "goals" 
   | "loans" 
+  |"monthly-round"
   | "learning" 
   | "group" 
   | "messages"
@@ -174,6 +177,7 @@ export default function App() {
     { id: "ledger" as Page, label: "My Ledger", icon: BookOpen },
     { id: "goals" as Page, label: "Savings Goals", icon: Target },
     { id: "loans" as Page, label: "Loans", icon: TrendingUp },
+    { id: "monthly-round" as Page, label: "Monthly Round", icon: Wallet },
     { id: "learning" as Page, label: "Financial Literacy", icon: GraduationCap },
     { id: "group" as Page, label: "Group Directory", icon: Users },
     { id: "messages" as Page, label: "Messages", icon: MessageSquare },
@@ -250,6 +254,9 @@ export default function App() {
 />
       case "messages":
         return <Communication groupName={memberData.groupName} />;
+        case "monthly-round":
+  return <MonthlyRound />;
+
       case "achievements":
         return <Achievements achievements={memberData.achievements} trustScore={memberData.trustScore.total} />;
       default:
