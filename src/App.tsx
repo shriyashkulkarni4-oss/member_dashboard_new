@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth as firebaseAuth, db } from "./components/firebase";
-
 import { useState } from "react";
 import { Home, BookOpen, User, Target, TrendingUp, GraduationCap, Users, MessageSquare, Award, LogOut } from "lucide-react";
 import { Dashboard } from "./components/pages/Dashboard";
@@ -22,6 +21,7 @@ import { Toaster } from "./components/ui/sonner";
 import { AuthContext, AuthData } from "./components/AuthContext";
 import { Wallet } from "lucide-react";
 import { MonthlyRound } from "./components/pages/MonthlyRound";
+import { VerifyPhone } from "./components/pages/VerifyPhone";
 
 type Page = 
   | "dashboard" 
@@ -41,7 +41,7 @@ type AuthState = {
   userId: string | null;
 };
 
-type AppView = "login" | "signup" | "member-dashboard" | "admin-dashboard";
+type AppView = "login" | "signup" | "member-dashboard" | "admin-dashboard" | "verify-phone";
 
 export default function App() {
   const [appView, setAppView] = useState<AppView>("login");
@@ -59,28 +59,68 @@ export default function App() {
  useEffect(() => {
       const unsubscribe = onAuthStateChanged(firebaseAuth, async (user) => {
       if (!user) {
-      setAuth({
-        isAuthenticated: false,
-        userType: null,
-        userId: null
-      });
-      setAppView("login");
-      setMemberData(null);
-      setLoadingMember(false);
-      return;
-    }
+  // ❗ allow OTP flow to continue
+  if (appView === "verify-phone") return;
+
+  setAuth({
+    isAuthenticated: false,
+    userType: null,
+    userId: null
+  });
+  setAppView("login");
+  setMemberData(null);
+  setLoadingMember(false);
+  return;
+}
 
     try {
-      // 1️⃣ Get user document
-      const userRef = doc(db, "users", user.uid);
-      const userSnap = await getDoc(userRef);
-      const uid = user.uid;
-      const {role, shgId} = userSnap.data()!;
-      if (!userSnap.exists()) return;
+     
+const userRef = doc(db, "users", user.uid);
+const userSnap = await getDoc(userRef);
 
-      const userData = userSnap.data();
+if (!userSnap.exists()) {
+  console.error("User document not found in -> waiting");
+  setLoadingMember(true);
+  return;
+}
 
-      // 2️⃣ Get member record inside SHG
+const userData = userSnap.data();
+const uid = user.uid;
+const { role, shgId, phoneVerified } = userData;
+
+// 🔐 OTP CHECK
+if (!phoneVerified) {
+  console.log("Phone not verified → redirecting to OTP");
+
+  setAuth({
+    isAuthenticated: true,
+    userType: "member",
+    userId: user.uid,
+  });
+
+  setAuthData({
+    uid: user.uid,
+    role,
+    shgId,
+    name: userData.fullName || "",
+    phoneNumber: userData.phoneNumber,
+  });
+
+  setAppView("verify-phone"); // ✅ THIS WAS MISSING
+  setLoadingMember(false);
+  return; // ⛔ STOP HERE
+}
+
+
+
+if (!shgId) {
+  console.error("User has no shgId");
+  setLoadingMember(false);
+  return;
+}
+
+
+     
       const memberRef = doc(
         db,
         "ShgGroups",
@@ -155,7 +195,8 @@ export default function App() {
         uid,
         role,
         shgId,
-        name: member.name   // 🔥 ADD THIS
+        name: member.name,
+        phoneNumber: userData.phoneNumber
       });
 
       setAppView("member-dashboard");
@@ -171,7 +212,6 @@ export default function App() {
   return () => unsubscribe();
 }, []);
 
-
   const navigationItems = [
     { id: "dashboard" as Page, label: "Dashboard", icon: Home },
     { id: "ledger" as Page, label: "My Ledger", icon: BookOpen },
@@ -185,35 +225,8 @@ export default function App() {
     { id: "profile" as Page, label: "Profile", icon: User },
   ];
 
-  // const handleLogin = (userType: "member" | "admin", userId: string) => {
-  //   setAuth({
-  //     isAuthenticated: true,
-  //     userType,
-  //     userId
-  //   });
-    
-  //   if (userType === "member") {
-  //     setAppView("member-dashboard");
-  //     setCurrentPage("dashboard");
-  //   } else {
-  //     setAppView("admin-dashboard");
-  //   }
-  // };
   const handleLogin = () => {
-  // if (userType === "member") {
-  //   setAuth({
-  //     isAuthenticated: true,
-  //     userType,
-  //     userId
-  //   });
-  //   setAppView("member-dashboard");
-  //   setCurrentPage("dashboard");
-  // }
-
-  // if (userType === "admin") {
-  //   // 🔥 redirect to admin project (LOCAL)
-  //   window.location.href = "http://localhost:3001";
-  // }
+  
 };
 
 
@@ -264,32 +277,19 @@ export default function App() {
     }
   };
 
-  // Render login page
-  // if (appView === "login") {
-  //   return (
-  //     <>
-  //       <LoginPage 
-  //         onLogin={handleLogin}
-  //         onNavigateToSignup={() => setAppView("signup")}
-  //       />
-  //       <Toaster />
-  //     </>
-  //   );
-  // }
+// 🔐 OTP HAS HIGHEST PRIORITY
+if (appView === "verify-phone") {
+  return (
+<VerifyPhone
+  uid={authData?.uid || ""}
+  phone={authData?.phoneNumber || ""}
+  onVerified={() => {
+    setAppView("member-dashboard");
+  }}
+/>
 
-  // // Render signup page
-  // if (appView === "signup") {
-  //   return (
-  //     <>
-  //       <SignupPage 
-  //         onNavigateToLogin={() => setAppView("login")}
-  //       />
-  //       <Toaster />
-  //     </>
-  //   );
-  // }
-
-  // 🔥 SINGLE SOURCE OF TRUTH FOR RENDERING
+  );
+}
 
 if (appView === "login") {
   return (
@@ -312,85 +312,20 @@ if (appView === "signup") {
   );
 }
 
-if (loadingMember) {
-  return <div className="p-8">Loading member dashboard...</div>;
-}
 
 if (loadingMember) {
   return <div className="p-8">Loading member dashboard...</div>;
 }
 
-if (!memberData) {
-  return <div className="p-8">No member data found</div>;
+if (appView === "admin-dashboard") {
+  return (
+    <>
+      <AdminDashboard />
+      <Toaster />
+    </>
+  );
 }
 
-
-  
-
-  // Render admin dashboard
-  // if (appView === "admin-dashboard" && auth.userType === "admin") {
-  //   return (
-  //     <div className="min-h-screen bg-gray-50 flex">
-  //       {/* Admin Sidebar */}
-  //       <aside className="bg-white border-r border-gray-200 w-64 flex-shrink-0">
-  //         <div className="p-6">
-  //           <h1 className="text-teal-600 text-2xl mb-8">SHG Admin</h1>
-  //           <nav className="space-y-1">
-  //             <button className="w-full flex items-center gap-3 px-4 py-3 rounded-lg bg-teal-50 text-teal-700 transition-colors">
-  //               <Home className="w-5 h-5 flex-shrink-0" />
-  //               <span>Dashboard</span>
-  //             </button>
-  //           </nav>
-            
-  //           <div className="mt-8">
-  //             <Button 
-  //               variant="outline" 
-  //               className="w-full gap-2"
-  //               onClick={handleLogout}
-  //             >
-  //               <LogOut className="w-4 h-4" />
-  //               Logout
-  //             </Button>
-  //           </div>
-  //         </div>
-  //       </aside>
-
-  //       {/* Admin Main Content */}
-  //       <main className="flex-1 overflow-auto">
-  //         <header className="bg-white border-b border-gray-200 px-8 py-6 sticky top-0 z-10">
-  //           <div className="flex items-center justify-between">
-  //             <div>
-  //               <h1 className="text-gray-900 text-2xl">Administrator Portal</h1>
-  //               <p className="text-gray-600">Manage SHG groups and members</p>
-  //             </div>
-  //             <div className="flex items-center gap-3">
-  //               <div className="w-10 h-10 rounded-full bg-purple-100 flex items-center justify-center">
-  //                 <span className="text-purple-700">AD</span>
-  //               </div>
-  //             </div>
-  //           </div>
-  //         </header>
-
-  //         <div className="p-8">
-  //           <AdminDashboard />
-  //         </div>
-  //       </main>
-
-  //       <Toaster />
-  //     </div>
-  //   );
-  // }
-
-
-//if (appView === "member-dashboard" && !memberData) {
- // return <div className="p-8">No member data found</div>;
-//}
-
-
-
-
-
-  // Render member dashboard
   return (
     <AuthContext.Provider value={authData}>
     <div className="min-h-screen bg-gray-50 flex">

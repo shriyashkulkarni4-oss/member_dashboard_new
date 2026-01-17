@@ -4,7 +4,8 @@ export interface AuthData {
   uid: string;
   role: "admin" | "member";
   shgId: string | null;
-   name: string; 
+   name: string;
+   phoneNumber: string; 
 }
 
 export const AuthContext = createContext<AuthData | null>(null);

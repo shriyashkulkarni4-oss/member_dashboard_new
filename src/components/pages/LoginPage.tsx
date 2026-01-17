@@ -5,17 +5,42 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Lock, User, Mail } from "lucide-react";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebase";
+import { collection, getDocs, doc, getDoc } from "firebase/firestore";
+import { db } from "../firebase";
+
+const findMemberShg = async (uid: string) => {
+  const shgSnap = await getDocs(collection(db, "ShgGroups"));
+
+  for (const shg of shgSnap.docs) {
+    const memberRef = doc(db, "ShgGroups", shg.id, "members", uid);
+    const memberSnap = await getDoc(memberRef);
+
+    if (memberSnap.exists()) {
+      return {
+        shgId: shg.id,
+        role: memberSnap.data().role,
+      };
+    }
+  }
+
+  return null;
+};
 
 
 
 
 interface LoginPageProps {
-  onLogin: () => void;
+  onLogin: (data: {
+    uid: string;
+    shgId: string;
+    role: "member" | "admin";
+  }) => void;
   onNavigateToSignup: () => void;
 }
+
 
 export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
   const [memberCredentials, setMemberCredentials] = useState({
@@ -28,7 +53,7 @@ export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
     password: ""
   });
 
- const handleMemberLogin = async (e: React.FormEvent) => {
+const handleMemberLogin = async (e: React.FormEvent) => {
   e.preventDefault();
 
   if (!memberCredentials.memberId || !memberCredentials.password) {
@@ -37,34 +62,45 @@ export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
   }
 
   try {
-    /**
-     * IMPORTANT:
-     * Member ID is NOT email.
-     * You must map memberId → email in Firestore.
-     * Example approach used below 👇
-     */
-
-    // TEMP FIX (recommended for now):
-    // Use email login instead of memberId
-    const email = memberCredentials.memberId; // assume user enters email
-
+    // Member logs in using EMAIL
     const userCred = await signInWithEmailAndPassword(
       auth,
-      email,
+      memberCredentials.memberId,
       memberCredentials.password
     );
 
+    const user = userCred.user;
+
+    // 🔥 FIND MEMBER SHG
+    const membership = await findMemberShg(user.uid);
+
+    if (!membership) {
+      toast.error("You are not registered in any SHG");
+      return;
+    }
+
+    // ✅ REAL LOGIN
+    onLogin({
+      uid: user.uid,
+      shgId: membership.shgId,
+      role: "member",
+    });
+
     toast.success("Login successful!");
-    onLogin();
 
   } catch (error: any) {
+    console.error(error);
     toast.error("Invalid credentials");
   }
 };
 
-
-  const handleAdminLogin = async (e: React.FormEvent) => {
+const handleAdminLogin = async (e: React.FormEvent) => {
   e.preventDefault();
+
+  if (!adminCredentials.email || !adminCredentials.password) {
+    toast.error("Please fill in all fields");
+    return;
+  }
 
   try {
     const userCred = await signInWithEmailAndPassword(
@@ -73,13 +109,31 @@ export function LoginPage({ onLogin, onNavigateToSignup }: LoginPageProps) {
       adminCredentials.password
     );
 
-    toast.success("Admin login successful!");
-    onLogin();
+    const user = userCred.user;
 
-  } catch {
+    // Fetch admin profile
+    const adminDoc = await getDoc(doc(db, "users", user.uid));
+
+    if (!adminDoc.exists()) {
+      toast.error("Admin profile not found");
+      return;
+    }
+
+    onLogin({
+      uid: user.uid,
+      shgId: adminDoc.data().shgId,
+      role: "admin",
+    });
+
+    toast.success("Admin login successful!");
+
+  } catch (err) {
+    console.error(err);
     toast.error("Invalid admin credentials");
   }
 };
+
+
 
 
   return (

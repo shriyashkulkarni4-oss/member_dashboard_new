@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -6,13 +6,19 @@ import { Label } from "../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Checkbox } from "../ui/checkbox";
 import { User, Mail, Phone, Lock, MapPin, Briefcase } from "lucide-react";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
+import { createUserWithEmailAndPassword } from "firebase/auth";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { auth, db } from "../firebase"; // adjust path if needed
+import { collection, getDocs } from "firebase/firestore";
+
 
 interface SignupPageProps {
   onNavigateToLogin: () => void;
 }
 
 export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
+  const [shgGroups, setShgGroups] = useState<any[]>([]);
   const [formData, setFormData] = useState({
     fullName: "",
     email: "",
@@ -25,7 +31,25 @@ export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
     agreeToTerms: false
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+  const fetchGroups = async () => {
+    try {
+      const snap = await getDocs(collection(db, "ShgGroups"));
+      const groups = snap.docs.map(doc => ({
+        id: doc.id,
+        name: doc.data().groupName,
+      }));
+      setShgGroups(groups);
+    } catch (err) {
+      console.error("Failed to load SHGs", err);
+    }
+  };
+
+  fetchGroups();
+}, []);
+
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     // Validation
@@ -33,6 +57,18 @@ export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
       toast.error("Please fill in all required fields");
       return;
     }
+
+    if (!formData.groupName) {
+  toast.error("Please select a SHG group");
+  return;
+}
+
+    
+    // Phone number validation (India)
+if (!/^[6-9]\d{9}$/.test(formData.phone)) {
+  toast.error("Enter a valid 10-digit mobile number");
+  return;
+}
 
     if (formData.password !== formData.confirmPassword) {
       toast.error("Passwords do not match");
@@ -49,11 +85,63 @@ export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
       return;
     }
 
-    // Success
-    toast.success("Registration successful! Please wait for admin approval.");
-    setTimeout(() => {
-      onNavigateToLogin();
-    }, 2000);
+   try {
+  const userCredential = await createUserWithEmailAndPassword(
+    auth,
+    formData.email,
+    formData.password
+  );
+
+  const user = userCredential.user;
+
+  const groupId = formData.groupName; // this is ID now
+
+// 1️⃣ Save global user (optional but recommended)
+await setDoc(doc(db, "users", user.uid), {
+  uid: user.uid,
+  email: formData.email,
+  phoneNumber: "+91" + formData.phone,
+  phoneVerified:false,
+  role: "member",
+  shgId: groupId,
+  createdAt: serverTimestamp(),
+});
+
+// 2️⃣ Save member INSIDE SHG (THIS IS WHAT FIXES EVERYTHING)
+await setDoc(
+  doc(db, "ShgGroups", groupId, "members", user.uid),
+  {
+    uid: user.uid,
+    name: formData.fullName,
+    email: formData.email,
+    phoneNumber: "+91" + formData.phone,
+    role: "member",
+    trustScore: 50,
+    status: "ACTIVE",
+    shgId: groupId,
+    address: formData.address,
+    occupation: formData.occupation,
+    joinedAt: serverTimestamp(),
+  }
+);
+
+
+  toast.success("Registration successful! Please verify your phone number.");
+
+  setTimeout(() => {
+    onNavigateToLogin();
+  }, 1500);
+
+} catch (error: any) {
+  if (error.code === "auth/email-already-in-use") {
+  toast.error("This email is already registered");
+  return;
+}
+
+  console.error(error);
+  toast.error(error.message || "Signup failed");
+}
+
   };
 
   return (
@@ -166,17 +254,18 @@ export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
                 
                 <div className="space-y-2">
                   <Label htmlFor="groupName">Select SHG Group</Label>
-                  <Select value={formData.groupName} onValueChange={(value) => setFormData({ ...formData, groupName: value })}>
+                  <Select value={formData.groupName} onValueChange={(value: any) => setFormData({ ...formData, groupName: value })}>
                     <SelectTrigger>
                       <SelectValue placeholder="Choose a group to join" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="pragati">Pragati Mahila SHG</SelectItem>
-                      <SelectItem value="shakti">Shakti Women SHG</SelectItem>
-                      <SelectItem value="unnati">Unnati Mahila Mandal</SelectItem>
-                      <SelectItem value="sadhana">Sadhana SHG</SelectItem>
-                      <SelectItem value="new">Request New Group Formation</SelectItem>
-                    </SelectContent>
+  {shgGroups.map(group => (
+    <SelectItem key={group.id} value={group.id}>
+      {group.name}
+    </SelectItem>
+  ))}
+</SelectContent>
+
                   </Select>
                   <p className="text-xs text-gray-500">Your application will be reviewed by the group administrator</p>
                 </div>
@@ -227,7 +316,7 @@ export function SignupPage({ onNavigateToLogin }: SignupPageProps) {
                 <Checkbox
                   id="terms"
                   checked={formData.agreeToTerms}
-                  onCheckedChange={(checked) => setFormData({ ...formData, agreeToTerms: checked === true })}
+                  onCheckedChange={(checked: boolean) => setFormData({ ...formData, agreeToTerms: checked === true })}
                 />
                 <label htmlFor="terms" className="text-sm text-gray-600 cursor-pointer">
                   I agree to the terms and conditions of the SHG and understand that my application will be reviewed by the group administrator
