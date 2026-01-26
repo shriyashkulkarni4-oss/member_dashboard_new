@@ -9,11 +9,17 @@ import { Label } from "../ui/label";
 import { Textarea } from "../ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Calculator, TrendingUp, CheckCircle2, Clock, AlertCircle, Plus } from "lucide-react";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
 import { Slider } from "../ui/slider";
-import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp, query, where, getDocs, orderBy } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp, query, where, getDocs, orderBy, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../AuthContext"; // adjust path
+import { Emi } from "../../types/emi";
+
+import OTPVerification from "./OTPVerification";
+
+
+
 
 interface Loan {
   id: string;
@@ -24,6 +30,7 @@ interface Loan {
   remaining: number;
   nextDue: string;
   status: "PENDING" | "APPROVED" | "REJECTED";
+  isVerified:boolean;
 }
 
 interface LoanManagementProps {
@@ -33,11 +40,16 @@ interface LoanManagementProps {
 }
 
 export function LoanManagement({ loans, trustScore, savings }: LoanManagementProps) {
+  const [isOtpVerified, setIsOtpVerified] = useState(false);
   const [isApplyDialogOpen, setIsApplyDialogOpen] = useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [loanAmount, setLoanAmount] = useState(10000);
   const [loanTenure, setLoanTenure] = useState(12);
-  
+  const [showOtp, setShowOtp] = useState(false);
+const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
+const [selectedEmiId, setSelectedEmiId] = useState<string | null>(null);
+const { uid, shgId } = useAuth();
+
   const [loanApplication, setLoanApplication] = useState({
     amount: "",
     purpose: "",
@@ -75,6 +87,28 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
     return Math.round(maxLoan * trustScoreMultiplier);
   };
 
+
+const fetchUserPhone = async () => {
+  if (!uid) return null;
+
+  const q = query(
+    collection(db, "users"),
+    where("uid", "==", uid)
+  );
+
+  const snap = await getDocs(q);
+
+  if (snap.empty) {
+    console.log("No user found for uid:", uid);
+    return null;
+  }
+
+  const userData = snap.docs[0].data();
+  console.log("User data:", userData);
+
+  return userData.phoneNumber;
+};
+
   const fetchUserLoans = async () => {
   const q = query(
   collection(db, "ShgGroups", shgId!, "loans"),
@@ -93,8 +127,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   const emi = calculateEMI(loanAmount, loanTenure);
   const totalPayable = emi * loanTenure;
   const totalInterest = totalPayable - loanAmount;
-
-  const { uid, shgId } = useAuth(); // uid + shgId
+ // uid + shgId
 const [loans2, setLoans] = useState<any[]>([]);
 const [loadingLoans, setLoadingLoans] = useState(true);
 
@@ -141,8 +174,24 @@ const mappedLoans = loans2.map((loan) => {
     nextDue: nextDueDate
       ? nextDueDate.toLocaleDateString("en-IN")
       : "—",
+    isVerified: loan.isVerified || false,
   };
 });
+
+const handleVerifyClick = async (emiId: string) => {
+  const phone = await fetchUserPhone();
+
+  if (!phone) {
+    toast.error("Phone number not found");
+    return;
+  }
+
+  setSelectedEmiId(emiId);
+  setPhoneNumber(phone);
+  setIsOtpVerified(false); // 🔥 reset every time
+  setShowOtp(true);
+};
+
 
 const handleApplyLoan = async () => {
   if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
@@ -186,6 +235,7 @@ const handleApplyLoan = async () => {
       dueDates: generateDueDates(startDate, tenure),
 
       status: "PENDING", // APPROVED after admin approval
+      isVerified:false,
       createdAt: serverTimestamp(),
     };
 
@@ -206,6 +256,8 @@ const handleApplyLoan = async () => {
 
 
   return (
+
+    
     <div className="max-w-[1600px] mx-auto space-y-6">
       {/* Header */}
       <div className="flex justify-between items-start">
@@ -467,6 +519,28 @@ const handleApplyLoan = async () => {
                         <Clock className="w-4 h-4 text-orange-600" />
                         <span className="text-gray-600">Next Due: <span className="text-orange-600">{loan.nextDue}</span></span>
                       </div>
+                     <div className="flex gap-3">
+<Button
+  onClick={() => handleVerifyClick(loan.id)}
+  variant="outline"
+  disabled={loan.isVerified}
+>
+  {loan.isVerified ? "Verified" : "Verify EMI"}
+</Button>
+
+  <Button
+  disabled={!loan.isVerified}
+  className={!loan.isVerified ? "opacity-50 cursor-not-allowed" : ""}
+  onClick={() => {
+    toast.success("EMI payment simulated (MVP)");
+  }}
+>
+  Pay EMI
+</Button>
+
+</div>
+
+
                     </div>
                   </CardContent>
                 </Card>
@@ -517,6 +591,48 @@ const handleApplyLoan = async () => {
           </ul>
         </CardContent>
       </Card>
+
+<Dialog open={showOtp} onOpenChange={setShowOtp}>
+  <DialogContent className="max-w-md">
+    <DialogHeader>
+      <DialogTitle>Verify EMI</DialogTitle>
+      <DialogDescription>
+        Enter the OTP sent to your registered phone number
+      </DialogDescription>
+    </DialogHeader>
+
+    {phoneNumber && (
+      <OTPVerification
+  phoneNumber={phoneNumber}
+  onVerified={async () => {
+    if (!selectedEmiId || !shgId) return;
+
+    await updateDoc(
+      doc(db, "ShgGroups", shgId, "loans", selectedEmiId),
+      { isVerified: true }
+    );
+
+    // update local UI instantly
+    setLoans((prev) =>
+      prev.map((loan) =>
+        loan.id === selectedEmiId
+          ? { ...loan, isVerified: true }
+          : loan
+      )
+    );
+
+    setIsOtpVerified(true);
+    setShowOtp(false);
+    toast.success("OTP verified. You can now pay EMI.");
+  }}
+/>
+
+    )}
+  </DialogContent>
+</Dialog>
+
+
     </div>
+
   );
 }
