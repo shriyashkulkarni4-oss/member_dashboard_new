@@ -169,7 +169,7 @@ const mappedLoans = loans2.map((loan) => {
     amount: loan.principalAmount,
     remaining: loan.remainingAmount,
     emi: loan.emiAmount,
-
+    
     disbursed: loan.startDate?.toDate().toLocaleDateString("en-IN")||"0",
     nextDue: nextDueDate
       ? nextDueDate.toLocaleDateString("en-IN")
