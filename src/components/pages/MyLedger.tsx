@@ -10,6 +10,13 @@ import { Calendar } from "../ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { toast } from "sonner@2.0.3";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
+import { collection, getDocs } from "firebase/firestore";
+import { db } from "../firebase";
+import { useAuth } from "../AuthContext";
+import { useEffect} from "react";
+import { query, where } from "firebase/firestore";
+
+
 
 interface Transaction {
   id: string;
@@ -31,6 +38,12 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [filterStatus, setFilterStatus] = useState("all");
   const [dateFrom, setDateFrom] = useState<Date>();
   const [dateTo, setDateTo] = useState<Date>();
+  const { shgId, uid } = useAuth();
+  const [totalContributed, setTotalContributed] = useState(0);
+  const [totalSavings, setTotalSavings] = useState(0);
+  const [loanBalance, setLoanBalance] = useState(0);
+
+
 
   // Filter transactions
   const filteredTransactions = transactions.filter(transaction => {
@@ -61,6 +74,103 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
     toast.success("Statement exported successfully!");
   };
 
+  useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchTotalContributed = async () => {
+    let total = 0;
+
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const roundDoc of roundsSnap.docs) {
+      const contribRef = collection(
+        db,
+        "ShgGroups",
+        shgId,
+        "monthlyRounds",
+        roundDoc.id,
+        "contributions"
+      );
+
+      const contribSnap = await getDocs(contribRef);
+
+      contribSnap.forEach((c) => {
+        if (c.id === uid) {
+          total += c.data().amountPaid || 0;
+        }
+      });
+    }
+
+    setTotalContributed(total);
+  };
+
+  fetchTotalContributed();
+}, [shgId, uid]);
+
+useEffect(() => {
+  if (!shgId) return;
+
+  const fetchTotalSavings = async () => {
+    let total = 0;
+
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const roundDoc of roundsSnap.docs) {
+      const contribSnap = await getDocs(
+        collection(
+          db,
+          "ShgGroups",
+          shgId,
+          "monthlyRounds",
+          roundDoc.id,
+          "contributions"
+        )
+      );
+
+      contribSnap.forEach((c) => {
+        total += c.data().amountPaid || 0;
+      });
+    }
+
+    setTotalSavings(total);
+  };
+
+  fetchTotalSavings();
+}, [shgId]);
+
+useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchLoanBalance = async () => {
+    let total = 0;
+
+    const loansSnap = await getDocs(
+      query(
+        collection(db, "ShgGroups", shgId, "loans"),
+        where("memberId", "==", uid),
+        where("status", "==", "APPROVED") // confirm exact value
+      )
+    );
+
+    loansSnap.forEach((doc) => {
+      const remaining = doc.data().remainingAmount; // confirm field name
+      total += Number(remaining || 0);
+    });
+
+    setLoanBalance(total);
+  };
+
+  fetchLoanBalance();
+}, [shgId, uid]);
+
+
+
+
+
   return (
     <div className="max-w-[1600px] mx-auto space-y-6">
       {/* Summary Cards */}
@@ -70,36 +180,36 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
             <CardTitle className="text-sm text-gray-600">Total Contributed</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl text-gray-900">₹{financials.totalContributed.toLocaleString('en-IN')}</p>
+            <p className="text-2xl text-gray-900"> ₹{totalContributed.toLocaleString("en-IN")} </p>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm text-gray-600">Total Savings</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl text-teal-600">₹{financials.totalSavings.toLocaleString('en-IN')}</p>
-          </CardContent>
-        </Card>
+                <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm text-gray-600">
+                Total Group Savings
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-2xl text-teal-600">
+                ₹{totalSavings.toLocaleString("en-IN")}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm text-gray-600">Interest Earned</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl text-green-600">₹{financials.interestEarned.toLocaleString('en-IN')}</p>
-          </CardContent>
-        </Card>
+<Card>
+  <CardHeader className="pb-3">
+    <CardTitle className="text-sm text-gray-600">
+      Loan Balance
+    </CardTitle>
+  </CardHeader>
+  <CardContent>
+    <p className="text-2xl text-blue-600">
+      ₹{loanBalance.toLocaleString("en-IN")}
+    </p>
+  </CardContent>
+</Card>
 
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-sm text-gray-600">Loan Balance</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-2xl text-blue-600">₹{financials.loanBalance.toLocaleString('en-IN')}</p>
-          </CardContent>
-        </Card>
       </div>
 
       {/* Charts */}
