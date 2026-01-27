@@ -11,13 +11,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Calculator, TrendingUp, CheckCircle2, Clock, AlertCircle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Slider } from "../ui/slider";
-import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp, query, where, getDocs, orderBy, updateDoc } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp, query, where, getDocs, orderBy, updateDoc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../AuthContext"; // adjust path
 import { Emi } from "../../types/emi";
 
 import OTPVerification from "./OTPVerification";
-
+import { getContract, getReadContract, decodeRepaymentTx } from "./blockchain";
+import { ethers } from "ethers";
 
 
 
@@ -30,7 +31,7 @@ interface Loan {
   remaining: number;
   nextDue: string;
   status: "PENDING" | "APPROVED" | "REJECTED";
-  isVerified:boolean;
+  isVerified: boolean;
 }
 
 interface LoanManagementProps {
@@ -46,9 +47,24 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   const [loanAmount, setLoanAmount] = useState(10000);
   const [loanTenure, setLoanTenure] = useState(12);
   const [showOtp, setShowOtp] = useState(false);
-const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
-const [selectedEmiId, setSelectedEmiId] = useState<string | null>(null);
-const { uid, shgId } = useAuth();
+  const [phoneNumber, setPhoneNumber] = useState<string | null>(null);
+  const [selectedEmiId, setSelectedEmiId] = useState<string | null>(null);
+  const { uid, shgId } = useAuth();
+  const [userName, setMemberName] = useState("");
+  const [loanId, setLoanId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [status, setStatus] = useState("");
+  const [successPay, setPay] = useState(0);
+
+  const [repayments, setRepayments] = useState<any[]>([]);
+
+  const [txHash, setTxHash] = useState("");          // latest tx hash
+  const [inputTxHash, setInputTxHash] = useState(""); // verification input
+  const [verifiedData, setVerifiedData] = useState<any>(null);
+  const [isPaying, setIsPaying] = useState(false);
+
+  const [isOpen, setIsOpen] = useState(false);
+  const [selectedLoan, setSelectedLoan] = useState<any>(null);
 
   const [loanApplication, setLoanApplication] = useState({
     amount: "",
@@ -59,25 +75,25 @@ const { uid, shgId } = useAuth();
 
   const interestRate = 12; // Annual interest rate
   const generateDueDates = (startDate: Date, months: number) => {
-  const dates: { date: Timestamp; paid: boolean }[] = [];
+    const dates: { date: Timestamp; paid: boolean }[] = [];
 
-  for (let i = 1; i <= months; i++) {
-    const due = new Date(startDate);
-    due.setMonth(due.getMonth() + i);
+    for (let i = 1; i <= months; i++) {
+      const due = new Date(startDate);
+      due.setMonth(due.getMonth() + i);
 
-    dates.push({
-      date: Timestamp.fromDate(due),
-      paid: false,
-    });
-  }
+      dates.push({
+        date: Timestamp.fromDate(due),
+        paid: false,
+      });
+    }
 
-  return dates;
-};
+    return dates;
+  };
 
   const calculateEMI = (principal: number, tenure: number) => {
     const monthlyRate = interestRate / 12 / 100;
-    const emi = (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) / 
-                (Math.pow(1 + monthlyRate, tenure) - 1);
+    const emi = (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) /
+      (Math.pow(1 + monthlyRate, tenure) - 1);
     return Math.round(emi);
   };
 
@@ -86,178 +102,313 @@ const { uid, shgId } = useAuth();
     const trustScoreMultiplier = trustScore >= 90 ? 1.2 : trustScore >= 80 ? 1.1 : 1.0;
     return Math.round(maxLoan * trustScoreMultiplier);
   };
+  const getCurrentEmiIndex = (dueDates: any[]) => {
+    return dueDates.findIndex((d) => d.paid === false);
+  };
+
+  const markEmiPaid = async (loanId: string, emiAmount: number) => {
+    const loanRef = doc(db, "ShgGroups", shgId!, "loans", loanId);
+    const snap = await getDoc(loanRef);
+
+    if (!snap.exists()) return;
+
+    const loan = snap.data();
+    const dueDates = [...loan.dueDates];
+
+    const currentIndex = getCurrentEmiIndex(dueDates);
+    if (currentIndex === -1) return; // already fully paid
+
+    // mark EMI paid
+    dueDates[currentIndex].paid = true;
+
+    const newPaidAmount = loan.paidAmount + emiAmount;
+    const newRemaining = loan.remainingAmount - emiAmount;
+
+    const allPaid = dueDates.every((d: any) => d.paid);
+
+    await updateDoc(loanRef, {
+      dueDates,
+      paidAmount: newPaidAmount,
+      remainingAmount: Math.max(newRemaining, 0),
+      status: allPaid ? "COMPLETED" : "APPROVED",
+    });
+  };
 
 
-const fetchUserPhone = async () => {
-  if (!uid) return null;
+  const fetchUserPhone = async () => {
+    if (!uid) return null;
 
-  const q = query(
-    collection(db, "users"),
-    where("uid", "==", uid)
-  );
+    const q = query(
+      collection(db, "users"),
+      where("uid", "==", uid)
+    );
 
-  const snap = await getDocs(q);
+    const snap = await getDocs(q);
 
-  if (snap.empty) {
-    console.log("No user found for uid:", uid);
-    return null;
-  }
+    if (snap.empty) {
+      console.log("No user found for uid:", uid);
+      return null;
+    }
 
-  const userData = snap.docs[0].data();
-  console.log("User data:", userData);
+    const userData = snap.docs[0].data();
+    console.log("User data:", userData);
 
-  return userData.phoneNumber;
-};
+    return userData.phoneNumber;
+  };
 
   const fetchUserLoans = async () => {
-  const q = query(
-  collection(db, "ShgGroups", shgId!, "loans"),
-  where("memberId", "==", uid)
-);
+    const q = query(
+      collection(db, "ShgGroups", shgId!, "loans"),
+      where("memberId", "==", uid)
+    );
 
-  const snap = await getDocs(q);
+    const snap = await getDocs(q);
 
-  return snap.docs.map(doc => ({
-    id: doc.id,
-    ...doc.data(),
-  }));
-};
+    return snap.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data(),
+    }));
+  };
 
   const eligibleAmount = calculateEligibility();
   const emi = calculateEMI(loanAmount, loanTenure);
   const totalPayable = emi * loanTenure;
   const totalInterest = totalPayable - loanAmount;
- // uid + shgId
-const [loans2, setLoans] = useState<any[]>([]);
-const [loadingLoans, setLoadingLoans] = useState(true);
+  // uid + shgId
+  const [loans2, setLoans] = useState<any[]>([]);
+  const [loadingLoans, setLoadingLoans] = useState(true);
 
-useEffect(() => {
-  if (!uid || !shgId) return;
+  // useEffect(() => {
+  //   if (!uid || !shgId) return;
 
-  const loadLoans = async () => {
+  //   const loadLoans = async () => {
+  //     try {
+  //       const userLoans = await fetchUserLoans();
+  //       setLoans(userLoans);
+  //     } catch (err) {
+  //       console.error(err);
+  //     } finally {
+  //       setLoadingLoans(false);
+  //     }
+  //   };
+
+  //   loadLoans();
+  // }, [uid, shgId]);
+  useEffect(() => {
+    console.log("Ethereum at load:", window.ethereum);
+    loadRepayments();
+  }, []);
+  useEffect(() => {
+    if (!shgId || !uid) return;
+
+    const unsub = onSnapshot(
+      doc(db, "ShgGroups", shgId, "members", uid),
+      (snap) => {
+        if (snap.exists()) {
+          setMemberName(snap.data().name);
+        }
+      }
+    );
+
+    return () => unsub();
+  }, [shgId, uid]);
+  useEffect(() => {
+    if (!shgId || !uid) return;
+
+    const q = query(
+      collection(db, "ShgGroups", shgId, "loans"),
+      where("memberId", "==", uid)
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      const data = snap.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+      }));
+      setLoans(data);
+    });
+
+    return () => unsub();
+  }, [shgId, uid]);
+
+
+  const loadRepayments = async () => {
     try {
-      const userLoans = await fetchUserLoans();
-      setLoans(userLoans);
+      const contract = await getReadContract();
+      const total = await contract.totalRepayments();
+      const count = Number(total);
+
+      const data = [];
+
+      for (let i = 0; i < count; i++) {
+        const r = await contract.getRepayment(i);
+        data.push({
+          payer: r.payer,
+          loanId: r.loanId.toString(),
+          amount: ethers.formatEther(r.amount),
+          time: new Date(Number(r.timestamp) * 1000).toLocaleString(),
+        });
+      }
+
+      setRepayments(data);
     } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingLoans(false);
+      console.error("❌ loadRepayments failed:", err);
     }
   };
 
-  loadLoans();
-}, [uid, shgId]);
-const mappedLoans = loans2.map((loan) => {
-  const nextDueDate = (() => {
-  if (!loan.dueDates || loan.dueDates.length === 0) return null;
+  const payEMI = async () => {
+    try {
+      setStatus("Waiting for wallet...");
+      const contract = await getContract();
 
-  // NEW FORMAT: { date, paid }
-  if (typeof loan.dueDates[0] === "object" && loan.dueDates[0].date) {
-    return loan.dueDates.find((d: any) => !d.paid)?.date?.toDate?.();
-  }
+      const tx = await contract.payEMI(
+        Number(loanId),
+        { value: ethers.parseEther(amount) }
+      );
 
-  // OLD FORMAT: Timestamp[]
-  return loan.dueDates[0]?.toDate?.();
-})();
+      setTxHash(tx.hash);
+      await tx.wait();
 
-
-  return {
-    id: loan.id,
-    purpose: loan.purpose,
-    status: loan.status,
-
-    amount: loan.principalAmount,
-    remaining: loan.remainingAmount,
-    emi: loan.emiAmount,
-    
-    disbursed: loan.startDate?.toDate().toLocaleDateString("en-IN")||"0",
-    nextDue: nextDueDate
-      ? nextDueDate.toLocaleDateString("en-IN")
-      : "—",
-    isVerified: loan.isVerified || false,
+      setStatus("✅ EMI recorded on blockchain");
+      return true;
+    } catch (err: any) {
+      setStatus("❌ " + err.message);
+      return false;
+    }
   };
-});
 
-const handleVerifyClick = async (emiId: string) => {
-  const phone = await fetchUserPhone();
+  const mappedLoans = loans2.map((loan) => {
+    const nextDueDate = (() => {
+      if (!loan.dueDates || loan.dueDates.length === 0) return null;
 
-  if (!phone) {
-    toast.error("Phone number not found");
-    return;
-  }
+      // NEW FORMAT: { date, paid }
+      if (typeof loan.dueDates[0] === "object" && loan.dueDates[0].date) {
+        return loan.dueDates.find((d: any) => !d.paid)?.date?.toDate?.();
+      }
 
-  setSelectedEmiId(emiId);
-  setPhoneNumber(phone);
-  setIsOtpVerified(false); // 🔥 reset every time
-  setShowOtp(true);
-};
+      // OLD FORMAT: Timestamp[]
+      return loan.dueDates[0]?.toDate?.();
+    })();
 
 
-const handleApplyLoan = async () => {
-  if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
-    toast.error("Please fill in all required fields");
-    return;
-  }
+    return {
+      id: loan.id,
+      purpose: loan.purpose,
+      status: loan.status,
 
-  try {
-    const principal = Number(loanApplication.amount);
-    const tenure = Number(loanApplication.tenure);
-    const startDate = new Date();
-    const purpose = loanApplication.purpose
-    const description = loanApplication.description;
-    const monthlyRate = interestRate / 12 / 100;
-    const emi =
-      (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) /
-      (Math.pow(1 + monthlyRate, tenure) - 1);
-
-    const emiAmount = Math.round(emi);
-    const totalPayable = emiAmount * tenure;
-    const memberRef2 = doc(
-            db,
-       "ShgGroups",shgId!
-    );
-    const memberSnap2 = await getDoc(memberRef2);
-    const loanDoc = {
-      adminId: memberSnap2!.data()!.createdBy, // assigned later on approval
-      memberId: uid,
-      
-      principalAmount: principal,
-      interestRate,
-      tenureMonths: tenure,
-      
-      emiAmount,
-      totalPayable,
-      paidAmount: 0,
-      remainingAmount: totalPayable,
-      purpose: purpose,
-      description: description,
-      startDate: Timestamp.fromDate(startDate),
-      dueDates: generateDueDates(startDate, tenure),
-
-      status: "PENDING", // APPROVED after admin approval
-      isVerified:false,
-      createdAt: serverTimestamp(),
+      amount: loan.principalAmount,
+      remaining: loan.remainingAmount,
+      emi: loan.emiAmount,
+      dueDates: loan.dueDates,
+      disbursed: loan.startDate?.toDate().toLocaleDateString("en-IN") || "0",
+      nextDue: nextDueDate
+        ? nextDueDate.toLocaleDateString("en-IN")
+        : "ALL EMI's PAID",
+      isVerified: loan.isVerified || false,
     };
+  });
+  const forceConnectWallet = async () => {
+    if (!window.ethereum) {
+      alert("MetaMask not installed");
+      return false;
+    }
 
-    await addDoc(
-      collection(db, "ShgGroups", shgId!, "loans"),
-      loanDoc
-    );
+    const accounts = await window.ethereum.request({
+      method: "eth_requestAccounts",
+    });
 
-    toast.success("Loan application submitted successfully!");
-    setIsApplyDialogOpen(false);
-    setLoanApplication({ amount: "", purpose: "", tenure: "", description: "" });
+    if (!accounts || accounts.length === 0) {
+      alert("No account selected");
+      return false;
+    }
 
-  } catch (err) {
-    console.error(err);
-    toast.error("Failed to apply loan");
-  }
-};
+    console.log("Connected:", accounts[0]);
+    return true;
+  };
+
+  const handleVerifyClick = async (emiId: string) => {
+    const phone = await fetchUserPhone();
+
+    if (!phone) {
+      toast.error("Phone number not found");
+      return;
+    }
+
+    setSelectedEmiId(emiId);
+    setPhoneNumber(phone);
+    setIsOtpVerified(false); // 🔥 reset every time
+    setShowOtp(true);
+  };
+
+
+  const handleApplyLoan = async () => {
+    if (!loanApplication.amount || !loanApplication.purpose || !loanApplication.tenure) {
+      toast.error("Please fill in all required fields");
+      return;
+    }
+
+    try {
+
+      const principal = Number(loanApplication.amount);
+      const tenure = Number(loanApplication.tenure);
+      const startDate = new Date();
+      const purpose = loanApplication.purpose
+      const description = loanApplication.description;
+      const monthlyRate = interestRate / 12 / 100;
+      const emi =
+        (principal * monthlyRate * Math.pow(1 + monthlyRate, tenure)) /
+        (Math.pow(1 + monthlyRate, tenure) - 1);
+
+      const emiAmount = Math.round(emi);
+      const totalPayable = emiAmount * tenure;
+      const memberRef2 = doc(
+        db,
+        "ShgGroups", shgId!
+      );
+      const memberSnap2 = await getDoc(memberRef2);
+      const loanDoc = {
+        adminId: memberSnap2!.data()!.createdBy, // assigned later on approval
+        memberId: uid,
+
+        principalAmount: principal,
+        interestRate,
+        tenureMonths: tenure,
+
+        emiAmount,
+        totalPayable,
+        paidAmount: 0,
+        remainingAmount: totalPayable,
+        purpose: purpose,
+        description: description,
+        startDate: Timestamp.fromDate(startDate),
+        dueDates: generateDueDates(startDate, tenure),
+
+        status: "PENDING", // APPROVED after admin approval
+        isVerified: false,
+        createdAt: serverTimestamp(),
+      };
+
+      await addDoc(
+        collection(db, "ShgGroups", shgId!, "loans"),
+        loanDoc
+      );
+
+      toast.success("Loan application submitted successfully!");
+      setIsApplyDialogOpen(false);
+      setLoanApplication({ amount: "", purpose: "", tenure: "", description: "" });
+
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to apply loan");
+    }
+  };
+
+  // 🔹 popup-specific paid status (outside map, safe scope)
 
 
   return (
 
-    
+
     <div className="max-w-[1600px] mx-auto space-y-6">
       {/* Header */}
       <div className="flex justify-between items-start">
@@ -365,7 +516,7 @@ const handleApplyLoan = async () => {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="loan-purpose">Loan Purpose *</Label>
-                  <Select 
+                  <Select
                     value={loanApplication.purpose}
                     onValueChange={(value: any) => setLoanApplication({ ...loanApplication, purpose: value })}
                   >
@@ -384,7 +535,7 @@ const handleApplyLoan = async () => {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="loan-tenure">Repayment Tenure (Months) *</Label>
-                  <Select 
+                  <Select
                     value={loanApplication.tenure}
                     onValueChange={(value: any) => setLoanApplication({ ...loanApplication, tenure: value })}
                   >
@@ -457,8 +608,13 @@ const handleApplyLoan = async () => {
         {mappedLoans.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {mappedLoans.map((loan) => {
-              const repaidPercentage = ((loan.amount - loan.remaining) / loan.amount) * 100;
-              
+              const totalEmis = loan.dueDates.length;
+              const paidEmis = loan.dueDates.filter((d: any) => d.paid).length;
+              const repaidPercentage = (paidEmis / totalEmis) * 100;
+
+              const currentEmiIndex = getCurrentEmiIndex(loan.dueDates);
+              const isFullyPaid = currentEmiIndex === -1;
+
               return (
                 <Card key={loan.id}>
                   <CardHeader>
@@ -471,18 +627,18 @@ const handleApplyLoan = async () => {
                       </div>
                       <Badge
                         className={
-                          loan.status === "APPROVED"
-                            ? "bg-green-100 text-green-800"
-                            : loan.status === "REJECTED"
-                            ? "bg-orange-600 text-red"
-                            : "bg-yellow-100 text-yellow-800"
+                          loan.status === "COMPLETED"
+                            ? "bg-blue-100 text-blue-800"
+                            : loan.status === "APPROVED"
+                              ? "bg-green-100 text-green-800"
+                              : loan.status === "REJECTED"
+                                ? "bg-orange-600 text-red"
+                                : "bg-yellow-100 text-yellow-800"
+
                         }
                       >
-                        {loan.status === "APPROVED"
-                          ? "APPROVED"
-                          : loan.status === "REJECTED"
-                          ? "REJECTED"
-                          : "PENDING"}
+                        {loan.status}
+
                       </Badge>
 
                     </div>
@@ -519,28 +675,38 @@ const handleApplyLoan = async () => {
                         <Clock className="w-4 h-4 text-orange-600" />
                         <span className="text-gray-600">Next Due: <span className="text-orange-600">{loan.nextDue}</span></span>
                       </div>
-                     <div className="flex gap-3">
-<Button
-  onClick={() => handleVerifyClick(loan.id)}
-  variant="outline"
-  disabled={loan.isVerified}
->
-  {loan.isVerified ? "Verified" : "Verify EMI"}
-</Button>
-
-  <Button
-  disabled={!loan.isVerified}
-  className={!loan.isVerified ? "opacity-50 cursor-not-allowed" : ""}
-  onClick={() => {
-    toast.success("EMI payment simulated (MVP)");
-  }}
->
-  Pay EMI
-</Button>
-
-</div>
+                      <div className="flex flex-col gap-3">
+                        <Button
+                          onClick={() => handleVerifyClick(loan.id)}
+                          variant="outline"
+                          disabled={loan.isVerified}
+                        >
+                          {loan.isVerified ? "Verified" : "Verify EMI"}
+                        </Button>
 
 
+                        <Button
+                          disabled={!loan.isVerified || isFullyPaid}
+                          className={`w-full ${!loan.isVerified
+                            ? "opacity-50 cursor-not-allowed"
+                            : isFullyPaid
+                              ? "bg-green-600 hover:bg-green-600 cursor-not-allowed"
+                              : ""
+                            }`}
+                          onClick={() => {
+                            if (!loan.isVerified || isFullyPaid) return;
+                            setSelectedLoan(loan);
+                            setIsOpen(true); // 👉 confirmation popup
+                          }}
+                        >
+                          {!loan.isVerified
+                            ? "Verify EMI First"
+                            : isFullyPaid
+                              ? "✅ Paid"
+                              : `Pay ₹${loan.emi}`}
+                        </Button>
+
+                      </div>
                     </div>
                   </CardContent>
                 </Card>
@@ -592,45 +758,126 @@ const handleApplyLoan = async () => {
         </CardContent>
       </Card>
 
-<Dialog open={showOtp} onOpenChange={setShowOtp}>
-  <DialogContent className="max-w-md">
-    <DialogHeader>
-      <DialogTitle>Verify EMI</DialogTitle>
-      <DialogDescription>
-        Enter the OTP sent to your registered phone number
-      </DialogDescription>
-    </DialogHeader>
+      <Dialog open={showOtp} onOpenChange={setShowOtp}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Verify EMI</DialogTitle>
+            <DialogDescription>
+              Enter the OTP sent to your registered phone number
+            </DialogDescription>
+          </DialogHeader>
 
-    {phoneNumber && (
-      <OTPVerification
-  phoneNumber={phoneNumber}
-  onVerified={async () => {
-    if (!selectedEmiId || !shgId) return;
+          {phoneNumber && (
+            <OTPVerification
+              phoneNumber={phoneNumber}
+              onVerified={async () => {
+                if (!selectedEmiId || !shgId) return;
 
-    await updateDoc(
-      doc(db, "ShgGroups", shgId, "loans", selectedEmiId),
-      { isVerified: true }
-    );
+                await updateDoc(
+                  doc(db, "ShgGroups", shgId, "loans", selectedEmiId),
+                  { isVerified: true }
+                );
 
-    // update local UI instantly
-    setLoans((prev) =>
-      prev.map((loan) =>
-        loan.id === selectedEmiId
-          ? { ...loan, isVerified: true }
-          : loan
-      )
-    );
+                // update local UI instantly
+                setLoans((prev) =>
+                  prev.map((loan) =>
+                    loan.id === selectedEmiId
+                      ? { ...loan, isVerified: true }
+                      : loan
+                  )
+                );
 
-    setIsOtpVerified(true);
-    setShowOtp(false);
-    toast.success("OTP verified. You can now pay EMI.");
-  }}
-/>
+                setIsOtpVerified(true);
+                setShowOtp(false);
+                toast.success("OTP verified. You can now pay EMI.");
+              }}
+            />
 
-    )}
-  </DialogContent>
-</Dialog>
+          )}
+        </DialogContent>
+      </Dialog>
+      {isOpen && selectedLoan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <Card className="w-full max-w-md rounded-2xl shadow-xl border border-gray-200">
 
+            {/* Header */}
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xl font-semibold text-center">
+                Confirm Contribution
+              </CardTitle>
+              <p className="text-sm text-center text-gray-500">
+                Please verify your payment details
+              </p>
+            </CardHeader>
+
+            {/* Content */}
+            <CardContent className="space-y-6 px-6 pb-6">
+
+              {/* Info Box */}
+              <div className="space-y-3 rounded-xl bg-gray-50 p-4 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Name</span>
+                  <span className="font-medium">{userName}</span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-gray-600">User ID</span>
+                  <span className="font-medium text-xs">{uid}</span>
+                </div>
+
+                <div className="flex justify-between border-t pt-3">
+                  <span className="text-gray-600">Amount</span>
+                  <span className="font-semibold text-teal-600 text-lg">
+                    ₹{selectedLoan.emi.toLocaleString("en-IN")}
+                  </span>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-col gap-3">
+                <Button
+                  variant="outline"
+                  className="w-full rounded-xl"
+                  onClick={() => setIsOpen(false)}
+                >
+                  Cancel
+                </Button>
+
+                <Button
+                  className="w-full rounded-xl"
+                  disabled={isPaying}
+                  onClick={async () => {
+                    if (isPaying) return;
+
+                    setLoanId("1");
+                    setAmount((selectedLoan.emi / 3000).toString());
+                    setIsPaying(true);
+
+                    try {
+                      const connected = await forceConnectWallet();
+                      if (!connected) return;
+
+                      const success = await payEMI();
+
+                      if (success) {
+                        await markEmiPaid(selectedLoan.id, selectedLoan.emi);
+                        toast.success("EMI Paid Successfully");
+                        setIsOpen(false);
+                      }
+
+                    } finally {
+                      setIsPaying(false);
+                    }
+                  }}
+                >
+                  {isPaying ? "Processing..." : "Confirm Pay"}
+                </Button>
+
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
     </div>
 

@@ -38,6 +38,7 @@ export function MonthlyRound() {
   const [isPaying, setIsPaying] = useState(false);
   const [paidRounds, setPaidRounds] = useState<Record<string, boolean>>({});
 
+const [selectedLoan, setSelectedLoan] = useState<any>(null);
 
   // 🔹 Fetch monthly rounds
   useEffect(() => {
