@@ -22,6 +22,7 @@ import { AuthContext, AuthData } from "./components/AuthContext";
 import { Wallet } from "lucide-react";
 import { MonthlyRound } from "./components/pages/MonthlyRound";
 import { VerifyPhone } from "./components/pages/VerifyPhone";
+import { Chatbot } from "./components/ChatBot";
 
 type Page = 
   | "dashboard" 
@@ -418,6 +419,7 @@ if (appView === "admin-dashboard") {
 
       <Toaster />
     </div>
+    <Chatbot/>
     </AuthContext.Provider>
   );
 }

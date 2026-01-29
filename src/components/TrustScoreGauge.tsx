@@ -70,7 +70,7 @@ export function TrustScoreGauge({
 
         <div className="space-y-2">
           <div className="flex justify-between text-sm">
-            <span className="text-gray-600">Timeliness</span>
+            <span className="text-gray-600">Monthly Rounds</span>
             <span className="text-gray-900">{timelinessScore}/40</span>
           </div>
           <Progress value={(timelinessScore / 40) * 100} className="h-2" />
