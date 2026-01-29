@@ -10,13 +10,14 @@ import { Calendar } from "../ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { toast } from "sonner@2.0.3";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../AuthContext";
 import { useEffect} from "react";
 import { query, where } from "firebase/firestore";
 
-
+import { getContract, getReadContract, decodeRepaymentTx } from "./blockchain";
+import { ethers } from "ethers";
 
 interface Transaction {
   id: string;
@@ -31,6 +32,12 @@ interface MyLedgerProps {
   transactions: Transaction[];
   financials: any;
 }
+interface BlockchainRepayment {
+  payer: string;
+  loanId: string;
+  amount: string;
+  time: string;
+}
 
 export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [searchTerm, setSearchTerm] = useState("");
@@ -42,11 +49,127 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [totalContributed, setTotalContributed] = useState(0);
   const [totalSavings, setTotalSavings] = useState(0);
   const [loanBalance, setLoanBalance] = useState(0);
+  const [ledgerTransactions, setLedgerTransactions] = useState<Transaction[]>([]);
+  const [blockchainRepayments, setBlockchainRepayments] =
+  useState<BlockchainRepayment[]>([]);
+
+
+  const fetchMonthlyRoundTransactions = async (): Promise<Transaction[]> => {
+  const txns: Transaction[] = [];
+
+  const roundsSnap = await getDocs(
+    collection(db, "ShgGroups", shgId!, "monthlyRounds")
+  );
+
+  for (const roundDoc of roundsSnap.docs) {
+    const contribRef = doc(
+      db,
+      "ShgGroups",
+      shgId!,
+      "monthlyRounds",
+      roundDoc.id,
+      "contributions",
+      uid!
+    );
+
+    const contribSnap = await getDoc(contribRef);
+
+    if (!contribSnap.exists()) continue;
+
+    const data = contribSnap.data();
+    const ts = resolveTimestamp(data);
+
+    // 🔥 SKIP invalid / legacy entries safely
+    if (!ts) {
+      console.warn("Skipping contribution without timestamp:", data);
+      continue;
+    }
+
+    txns.push({
+      id: `round-${roundDoc.id}`,
+      date: new Date(ts).toLocaleString("en-IN"),
+      type: "Monthly Contribution",
+      category: "Savings",
+      amount: data.amountPaid ?? 0,
+      status: "verified",
+    });
+  }
+
+  return txns;
+};
+
+const resolveTimestamp = (data: any): number | null => {
+  if (data.timestamp?.toMillis) return data.timestamp.toMillis();
+  if (data.createdAt?.toMillis) return data.createdAt.toMillis();
+  if (data.paidAt?.toMillis) return data.paidAt.toMillis();
+  return null;
+};
+
+const loadRepayments = async (): Promise<BlockchainRepayment[]> => {
+  try {
+    const contract = await getReadContract();
+    const total = await contract.totalRepayments();
+    const count = Number(total);
+
+    const data: BlockchainRepayment[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const r = await contract.getRepayment(i);
+
+      data.push({
+        payer: r.payer,
+        loanId: r.loanId.toString(),
+        amount: ethers.formatEther(r.amount),
+        time: new Date(Number(r.timestamp) * 1000).toLocaleString("en-IN"),
+      });
+    }
+
+    return data;
+  } catch (err) {
+    console.error("❌ loadRepayments failed:", err);
+    return [];
+  }
+};
+
+
+const fetchEmiTransactions = async (): Promise<Transaction[]> => {
+  const txns: Transaction[] = [];
+
+  const loansSnap = await getDocs(
+    query(
+      collection(db, "ShgGroups", shgId!, "loans"),
+      where("memberId", "==", uid)
+    )
+  );
+
+  loansSnap.forEach((loanDoc) => {
+    const loan = loanDoc.data();
+
+    if (!["APPROVED", "COMPLETED"].includes(loan.status)) return;
+    if (!loan.dueDates) return;
+
+    loan.dueDates.forEach((d: any, index: number) => {
+      if (d.paid && d.paidAt) {
+        txns.push({
+          id: `emi-${loanDoc.id}-${index}`,
+          date: d.paidAt.toDate().toLocaleString("en-IN"),
+          type: "Loan EMI Payment",
+          category: "Loan",
+          amount: loan.emiAmount,
+          status: "verified",
+        });
+      }
+    });
+  });
+
+  return txns;
+};
 
 
 
   // Filter transactions
-  const filteredTransactions = transactions.filter(transaction => {
+  const filteredTransactions = ledgerTransactions.filter(transaction => {
+
     const matchesSearch = transaction.type.toLowerCase().includes(searchTerm.toLowerCase());
     const matchesCategory = filterCategory === "all" || transaction.category === filterCategory;
     const matchesStatus = filterStatus === "all" || transaction.status === filterStatus;
@@ -167,7 +290,47 @@ useEffect(() => {
   fetchLoanBalance();
 }, [shgId, uid]);
 
+useEffect(() => {
+  if (!shgId || !uid) return;
 
+  const loadLedgerTransactions = async () => {
+    try {
+      const [monthlyTxns, emiTxns] = await Promise.all([
+        fetchMonthlyRoundTransactions(),
+        fetchEmiTransactions(),
+      ]);
+
+      const merged = [...monthlyTxns, ...emiTxns];
+
+      // 🔥 Sort by latest first
+      merged.sort(
+        (a, b) =>
+          new Date(b.date).getTime() - new Date(a.date).getTime()
+      );
+
+      setLedgerTransactions(merged);
+    } catch (err) {
+      console.error("Failed to load ledger transactions", err);
+    }
+  };
+
+  loadLedgerTransactions();
+}, [shgId, uid]);
+
+useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const loadChainTxns = async () => {
+    try {
+      const repayments = await loadRepayments(); // EXISTING FUNCTION
+      setBlockchainRepayments(repayments);
+    } catch (e) {
+      console.error("Failed to load blockchain repayments", e);
+    }
+  };
+
+  loadChainTxns();
+}, [shgId, uid]);
 
 
 
@@ -380,6 +543,60 @@ useEffect(() => {
           </Table>
         </CardContent>
       </Card>
+      {/* Blockchain Repayments */}
+<Card className="mt-6">
+  <CardHeader>
+    <CardTitle>Blockchain Repayments</CardTitle>
+    <CardDescription>
+      Immutable on-chain loan repayment records
+    </CardDescription>
+  </CardHeader>
+
+  <CardContent>
+    {blockchainRepayments.length === 0 ? (
+      <p className="text-center text-gray-500 py-6">
+        No blockchain repayments found
+      </p>
+    ) : (
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Date</TableHead>
+            <TableHead>Payer</TableHead>
+            <TableHead>Loan ID</TableHead>
+            <TableHead className="text-right">Amount (ETH)</TableHead>
+            <TableHead className="text-center">Status</TableHead>
+          </TableRow>
+        </TableHeader>
+
+        <TableBody>
+          {blockchainRepayments.map((r, index) => (
+            <TableRow key={index}>
+              <TableCell>{r.time}</TableCell>
+
+              <TableCell className="font-mono text-xs">
+                {r.payer.slice(0, 10)}...
+              </TableCell>
+
+              <TableCell>{r.loanId}</TableCell>
+
+              <TableCell className="text-right">
+                {r.amount}
+              </TableCell>
+
+              <TableCell className="text-center">
+                <Badge className="bg-green-100 text-green-800">
+                  Confirmed
+                </Badge>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )}
+  </CardContent>
+</Card>
+
     </div>
   );
 }

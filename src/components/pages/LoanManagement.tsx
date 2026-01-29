@@ -51,7 +51,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   const [selectedEmiId, setSelectedEmiId] = useState<string | null>(null);
   const { uid, shgId } = useAuth();
   const [userName, setMemberName] = useState("");
-  const [loanId, setLoanId] = useState("");
+  const [loanId, setLoanId] = useState<string | null>();
   const [amount, setAmount] = useState("");
   const [status, setStatus] = useState("");
   const [successPay, setPay] = useState(0);
@@ -75,7 +75,12 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
 
   const interestRate = 12; // Annual interest rate
   const generateDueDates = (startDate: Date, months: number) => {
-    const dates: { date: Timestamp; paid: boolean }[] = [];
+  const dates: {
+    date: Timestamp;
+    paid: boolean;
+    paidAt?: Timestamp;
+    txHash?: string;
+  }[] = [];
 
     for (let i = 1; i <= months; i++) {
       const due = new Date(startDate);
@@ -84,6 +89,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
       dates.push({
         date: Timestamp.fromDate(due),
         paid: false,
+
       });
     }
 
@@ -106,7 +112,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
     return dueDates.findIndex((d) => d.paid === false);
   };
 
-  const markEmiPaid = async (loanId: string, emiAmount: number) => {
+  const markEmiPaid = async (loanId: string, emiAmount: number, hash: string) => {
     const loanRef = doc(db, "ShgGroups", shgId!, "loans", loanId);
     const snap = await getDoc(loanRef);
 
@@ -119,7 +125,12 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
     if (currentIndex === -1) return; // already fully paid
 
     // mark EMI paid
-    dueDates[currentIndex].paid = true;
+    dueDates[currentIndex] = {
+      ...dueDates[currentIndex],
+      paid: true,
+      paidAt: Timestamp.now(),   // 🔥 EMI payment time
+      txHash: hash,            // 🔥 blockchain tx hash
+    };
 
     const newPaidAmount = loan.paidAmount + emiAmount;
     const newRemaining = loan.remainingAmount - emiAmount;
@@ -270,10 +281,10 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
       await tx.wait();
 
       setStatus("✅ EMI recorded on blockchain");
-      return true;
+      return tx.hash;
     } catch (err: any) {
       setStatus("❌ " + err.message);
-      return false;
+      return null;
     }
   };
 
@@ -860,7 +871,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                       const success = await payEMI();
 
                       if (success) {
-                        await markEmiPaid(selectedLoan.id, selectedLoan.emi);
+                        await markEmiPaid(selectedLoan.id, selectedLoan.emi, success);
                         toast.success("EMI Paid Successfully");
                         setIsOpen(false);
                       }
