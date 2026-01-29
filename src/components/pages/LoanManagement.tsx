@@ -452,9 +452,9 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                     <Slider
                       value={[loanAmount]}
                       onValueChange={([value]) => setLoanAmount(value)}
-                      min={5000}
-                      max={eligibleAmount}
-                      step={1000}
+                      min={2000}
+                      max={134560}
+                      step={1}
                       className="w-full"
                     />
                   </div>

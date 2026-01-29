@@ -5,12 +5,112 @@ import { RemindersCard } from "../RemindersCard";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { TrendingUp, Users, Sparkles } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
-
+import { useEffect, useState } from "react";
+import { db } from "../firebase";
+import { query, where } from "firebase/firestore";
 interface DashboardProps {
   memberData: any;
 }
+import { AuthContext, useAuth } from "../AuthContext";
+import { collection, getDocs } from "firebase/firestore";
 
 export function Dashboard({ memberData }: DashboardProps) {
+  const [totalContributed, setTotalContributed] = useState(0);
+  const [totalGroupSavings, setTotalGroupSavings] = useState(0);
+  const [loanBalance, setLoanBalance] = useState(0);
+  const { shgId, uid} = useAuth();
+   useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchTotalContributed = async () => {
+    let total = 0;
+
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const roundDoc of roundsSnap.docs) {
+      const contribSnap = await getDocs(
+        collection(
+          db,
+          "ShgGroups",
+          shgId,
+          "monthlyRounds",
+          roundDoc.id,
+          "contributions"
+        )
+      );
+
+      contribSnap.forEach((c) => {
+        if (c.id === uid) {
+          total += c.data().amountPaid || 0;
+        }
+      });
+    }
+
+    setTotalContributed(total);
+  };
+
+  fetchTotalContributed();
+}, [shgId, uid]);
+
+useEffect(() => {
+  if (!shgId) return;
+
+  const fetchTotalSavings = async () => {
+    let total = 0;
+
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const roundDoc of roundsSnap.docs) {
+      const contribSnap = await getDocs(
+        collection(
+          db,
+          "ShgGroups",
+          shgId,
+          "monthlyRounds",
+          roundDoc.id,
+          "contributions"
+        )
+      );
+
+      contribSnap.forEach((c) => {
+        total += c.data().amountPaid || 0;
+      });
+    }
+
+    setTotalGroupSavings(total);
+  };
+
+  fetchTotalSavings();
+}, [shgId]);
+useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchLoanBalance = async () => {
+    let total = 0;
+
+    const loansSnap = await getDocs(
+      query(
+        collection(db, "ShgGroups", shgId, "loans"),
+        where("memberId", "==", uid),
+        where("status", "==", "APPROVED")
+      )
+    );
+
+    loansSnap.forEach((doc) => {
+      total += Number(doc.data().remainingAmount || 0);
+    });
+
+    setLoanBalance(total);
+  };
+
+  fetchLoanBalance();
+}, [shgId, uid]);
+
+
   return (
     <div className="max-w-[1600px] mx-auto space-y-8">
       {/* Quick Stats Bar */}
@@ -34,7 +134,7 @@ export function Dashboard({ memberData }: DashboardProps) {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-600">Monthly Contribution</p>
-                <p className="text-2xl text-gray-900">₹{memberData.financials.monthlyContribution}</p>
+                <p className="text-2xl text-gray-900">₹{totalContributed.toLocaleString("en-IN")}</p>
               </div>
               <div className="w-12 h-12 rounded-full bg-green-100 flex items-center justify-center">
                 <TrendingUp className="w-6 h-6 text-green-600" />
@@ -43,19 +143,7 @@ export function Dashboard({ memberData }: DashboardProps) {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-gray-600">Interest Earned</p>
-                <p className="text-2xl text-gray-900">₹{memberData.financials.interestEarned}</p>
-              </div>
-              <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center">
-                <TrendingUp className="w-6 h-6 text-blue-600" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        
 
         <Card>
           <CardContent className="pt-6">
@@ -87,8 +175,8 @@ export function Dashboard({ memberData }: DashboardProps) {
         {/* Financial Balances - Takes 1 column */}
         <div>
           <FinancialBalanceCard
-            totalSavings={memberData.financials.totalSavings}
-            loanBalance={memberData.financials.loanBalance}
+            totalSavings={Number(totalGroupSavings)}
+            loanBalance={Number(loanBalance)}
           />
         </div>
       </div>
