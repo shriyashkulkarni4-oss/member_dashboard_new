@@ -61,6 +61,8 @@ const [blockchainRepayments, setBlockchainRepayments] =
 useState<BlockchainRepayment[]>([]);
 
 if (!uid) return null;
+  
+ 
 
   const fetchMonthlyRoundTransactions = async (): Promise<Transaction[]> => {
   const txns: Transaction[] = [];
