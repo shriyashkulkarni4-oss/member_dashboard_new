@@ -40,6 +40,8 @@ interface BlockchainRepayment {
   time: string;
 }
 
+  
+
 export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterCategory, setFilterCategory] = useState("all");
@@ -47,10 +49,14 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [dateFrom, setDateFrom] = useState<Date>();
   const [dateTo, setDateTo] = useState<Date>();
 const { shgId, uid } = useAuth();
+const [totalSavingsPaid, setTotalSavingsPaid] = useState(0);
+    const [totalRepaymentsPaid, setTotalRepaymentsPaid] = useState(0);
 const [totalContributed, setTotalContributed] = useState(0);
 const [totalSavings, setTotalSavings] = useState(0);
 const [loanBalance, setLoanBalance] = useState(0);
 const [ledgerTransactions, setLedgerTransactions] = useState<Transaction[]>([]);
+const [a,setA] = useState<Transaction[]>([]);
+const [b,setB] = useState<Transaction[]>([]);
 const [blockchainRepayments, setBlockchainRepayments] =
 useState<BlockchainRepayment[]>([]);
 
@@ -80,6 +86,8 @@ if (!uid) return null;
 
     const data = contribSnap.data();
     const ts = resolveTimestamp(data);
+
+  
 
     // 🔥 SKIP invalid / legacy entries safely
     if (!ts) {
@@ -217,12 +225,33 @@ const fetchEmiTransactions = async (): Promise<Transaction[]> => {
     { month: "Oct", savings: 2000, repayments: 4000 },
   ];
 
+  //const total = totalSavingsPaid + totalRepaymentsPaid;
+  const total = (totalSavingsPaid || 0) + (totalRepaymentsPaid || 0);
+  
+
+const pieData =
+  total > 0
+    ? [
+        {
+          name: "Monthly Savings",
+          value: Number(((a.length * 100) / ledgerTransactions.length).toFixed(2)),
+          color: "#14b8a6",
+        },
+        {
+          name: "Loan Repayments",
+          value: Number(((b.length * 100) / ledgerTransactions.length).toFixed(2)),
+          color: "#3b82f6",
+        },
+      ]
+    : [];
+
+
   // Category breakdown
-  const categoryData = [
-    { name: "Savings", value: 24000, color: "#14b8a6" },
-    { name: "Loan Repayments", value: 8000, color: "#3b82f6" },
-    { name: "Interest Earned", value: 2100, color: "#10b981" },
-  ];
+  // const categoryData = [
+  //   { name: "Savings", value: 24000, color: "#14b8a6" },
+  //   { name: "Loan Repayments", value: 8000, color: "#3b82f6" },
+  //   { name: "Interest Earned", value: 2100, color: "#10b981" },
+  // ];
 
   const handleExport = () => {
     toast.success("Statement exported successfully!");
@@ -339,6 +368,8 @@ useEffect(() => {
           new Date(b.date).getTime() - new Date(a.date).getTime()
       );
 
+      setA(monthlyTxns);
+      setB(emiTxns);
       setLedgerTransactions(merged);
     } catch (err) {
       console.error("Failed to load ledger transactions", err);
@@ -364,6 +395,65 @@ useEffect(() => {
 }, [shgId, uid]);
 
 
+useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchLedgerStats = async () => {
+    let savings = 0;
+    let repayments = 0;
+
+    // Monthly round payments
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const round of roundsSnap.docs) {
+      const contribRef = doc(
+        db,
+        "ShgGroups",
+        shgId,
+        "monthlyRounds",
+        round.id,
+        "contributions",
+        uid
+      );
+
+      const contribSnap = await getDoc(contribRef);
+      if (contribSnap.exists()) {
+        savings += contribSnap.data().amountPaid || 0;
+      }
+    }
+
+    // Loan repayments
+    const loansSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "loans")
+    );
+
+    for (const loan of loansSnap.docs) {
+      if (loan.data().memberId !== uid) continue;
+
+      const repaySnap = await getDocs(
+        collection(
+          db,
+          "ShgGroups",
+          shgId,
+          "loans",
+          loan.id,
+          "repayments"
+        )
+      );
+
+      repaySnap.forEach((r) => {
+        repayments += r.data().amount || 0;
+      });
+    }
+
+    setTotalSavingsPaid(savings);
+    setTotalRepaymentsPaid(repayments);
+  };
+
+  fetchLedgerStats();
+}, [shgId, uid]);
 
   return (
     <div className="max-w-[1600px] mx-auto space-y-6">
@@ -436,25 +526,25 @@ useEffect(() => {
             <CardDescription>Distribution of your contributions</CardDescription>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={300}>
-              <PieChart>
-                <Pie
-                  data={categoryData}
-                  cx="50%"
-                  cy="50%"
-                  labelLine={false}
-                  label={({ name, percent }) => `${name}: ${(percent * 100).toFixed(0)}%`}
-                  outerRadius={100}
-                  fill="#8884d8"
-                  dataKey="value"
-                >
-                  {categoryData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+           <ResponsiveContainer width="100%" height={300}>
+  <PieChart>
+    <Pie
+      data={pieData}
+      dataKey="value"
+      nameKey="name"
+      cx="50%"
+      cy="50%"
+      outerRadius={100}
+      label={({ name, value }) => `${name}: ${value}%`}
+    >
+      {pieData.map((entry, index) => (
+        <Cell key={index} fill={entry.color} />
+      ))}
+    </Pie>
+    <Tooltip formatter={(v) => `${v}%`} />
+  </PieChart>
+</ResponsiveContainer>
+
           </CardContent>
         </Card>
       </div>
