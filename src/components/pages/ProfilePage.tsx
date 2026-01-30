@@ -7,8 +7,13 @@ import { Avatar, AvatarFallback } from "../ui/avatar";
 import { Badge } from "../ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { User, Mail, Phone, MapPin, Calendar, Edit2, Save, Download, QrCode } from "lucide-react";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { db } from "../firebase"; // adjust path if needed
+import { useEffect } from "react";
+import { useAuth } from "../AuthContext"; // adjust path
+
 
 interface ProfilePageProps {
   memberData: any;
@@ -16,18 +21,68 @@ interface ProfilePageProps {
 
 export function ProfilePage({ memberData }: ProfilePageProps) {
   const [isEditing, setIsEditing] = useState(false);
-  const [profileData, setProfileData] = useState({
-    phone: "+91 98765 43210",
-    email: "sita.devi@example.com",
-    address: "123, Main Street, Community Area, City - 400001",
-    occupation: "Tailor",
-    annualIncome: "₹1,80,000"
+  const [profileData, setProfileData] = useState<any>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
+const { uid } = useAuth();
+
+useEffect(() => {
+  if (!uid) return;
+
+  const userRef = doc(db, "users", uid);
+
+  const unsub = onSnapshot(userRef, (snap) => {
+    if (snap.exists()) {
+      const data = snap.data();
+      setProfileData({
+        phone: data.phoneNumber || "",
+        email: data.email || "",
+        address: data.address || "",
+        occupation: data.occupation || "",
+        annualIncome: data.annualIncome || "",
+      });
+    } else {
+      setProfileData({
+        phone: "",
+        email: "",
+        address: "",
+        occupation: "",
+        annualIncome: "",
+      });
+    }
+
+    setLoadingProfile(false);
   });
 
-  const handleSave = () => {
+  return () => unsub();
+}, [uid]);
+
+
+
+
+const handleSave = async () => {
+  try {
+    if (!uid) return;
+
+    const userRef = doc(db, "users", uid);
+
+    await updateDoc(userRef, {
+      phoneNumber: profileData.phone,
+      email: profileData.email,
+      address: profileData.address,
+      occupation: profileData.occupation,
+      annualIncome: Number(profileData.annualIncome),
+    });
+
     toast.success("Profile updated successfully!");
     setIsEditing(false);
-  };
+  } catch (err) {
+    console.error(err);
+    toast.error("Failed to update profile");
+  }
+};
+
+
+
 
   const handleDownloadPassbook = () => {
     toast.success("Digital passbook downloaded!");
@@ -36,6 +91,15 @@ export function ProfilePage({ memberData }: ProfilePageProps) {
   const getInitials = (name: string) => {
     return name.split(' ').map(n => n[0]).join('').toUpperCase();
   };
+
+if (loadingProfile || !profileData) {
+  return (
+    <div className="p-6 text-gray-500">
+      Loading profile...
+    </div>
+  );
+}
+
 
   return (
     <div className="max-w-[1200px] mx-auto space-y-6">
@@ -67,6 +131,8 @@ export function ProfilePage({ memberData }: ProfilePageProps) {
                 </div>
               </div>
             </div>
+
+            
 
             <div className="flex gap-2">
               <Dialog>
@@ -417,3 +483,4 @@ export function ProfilePage({ memberData }: ProfilePageProps) {
     </div>
   );
 }
+

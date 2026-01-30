@@ -8,14 +8,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Download, Search, Filter, Calendar as CalendarIcon } from "lucide-react";
 import { Calendar } from "../ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
-import { toast } from "sonner@2.0.3";
+import { toast } from "sonner";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from "recharts";
 import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth } from "../AuthContext";
 import { useEffect} from "react";
 import { query, where } from "firebase/firestore";
-
+import { fetchMemberTransactions } from "../../services/memberTransactionService";
+import { generateMemberStatementPDF } from "../../reports/memberStatementPdf";
 import { getContract, getReadContract, decodeRepaymentTx } from "./blockchain";
 import { ethers } from "ethers";
 
@@ -45,14 +46,15 @@ export function MyLedger({ transactions, financials }: MyLedgerProps) {
   const [filterStatus, setFilterStatus] = useState("all");
   const [dateFrom, setDateFrom] = useState<Date>();
   const [dateTo, setDateTo] = useState<Date>();
-  const { shgId, uid } = useAuth();
-  const [totalContributed, setTotalContributed] = useState(0);
-  const [totalSavings, setTotalSavings] = useState(0);
-  const [loanBalance, setLoanBalance] = useState(0);
-  const [ledgerTransactions, setLedgerTransactions] = useState<Transaction[]>([]);
-  const [blockchainRepayments, setBlockchainRepayments] =
-  useState<BlockchainRepayment[]>([]);
+const { shgId, uid } = useAuth();
+const [totalContributed, setTotalContributed] = useState(0);
+const [totalSavings, setTotalSavings] = useState(0);
+const [loanBalance, setLoanBalance] = useState(0);
+const [ledgerTransactions, setLedgerTransactions] = useState<Transaction[]>([]);
+const [blockchainRepayments, setBlockchainRepayments] =
+useState<BlockchainRepayment[]>([]);
 
+if (!uid) return null;
 
   const fetchMonthlyRoundTransactions = async (): Promise<Transaction[]> => {
   const txns: Transaction[] = [];
@@ -131,6 +133,33 @@ const loadRepayments = async (): Promise<BlockchainRepayment[]> => {
   }
 };
 
+const handleExportStatement = async () => {
+  try {
+    if (!uid || !shgId) {
+      toast.error("Member not loaded");
+      return;
+    }
+
+    const transactions = await fetchMemberTransactions(shgId!, uid!);
+
+    if (!transactions.length) {
+      toast.error("No transactions to export");
+      return;
+    }
+
+    generateMemberStatementPDF(
+      transactions,
+      uid
+    );
+
+    toast.success("Statement exported successfully");
+  } catch (err) {
+    console.error(err);
+    toast.error("Failed to export statement");
+  }
+};
+
+
 
 const fetchEmiTransactions = async (): Promise<Transaction[]> => {
   const txns: Transaction[] = [];
@@ -141,6 +170,8 @@ const fetchEmiTransactions = async (): Promise<Transaction[]> => {
       where("memberId", "==", uid)
     )
   );
+
+
 
   loansSnap.forEach((loanDoc) => {
     const loan = loanDoc.data();
@@ -436,10 +467,10 @@ useEffect(() => {
               <CardTitle>Transaction History</CardTitle>
               <CardDescription>Complete record of all your transactions</CardDescription>
             </div>
-            <Button onClick={handleExport} className="gap-2">
-              <Download className="w-4 h-4" />
-              Export Statement
-            </Button>
+           <Button onClick={handleExportStatement}>
+  Export Statement
+</Button>
+
           </div>
 
           {/* Filters */}
