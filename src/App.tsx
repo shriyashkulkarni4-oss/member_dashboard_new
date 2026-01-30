@@ -105,6 +105,7 @@ if (!phoneVerified) {
     shgId,
     name: userData.fullName || "",
     phoneNumber: userData.phoneNumber,
+    email: userData.email,
   });
 
   setAppView("verify-phone"); // ✅ THIS WAS MISSING
@@ -197,7 +198,8 @@ if (!shgId) {
         role,
         shgId,
         name: member.name,
-        phoneNumber: userData.phoneNumber
+        phoneNumber: userData.phoneNumber,
+        email: userData.email,
       });
 
       setAppView("member-dashboard");
@@ -212,6 +214,47 @@ if (!shgId) {
 
   return () => unsubscribe();
 }, []);
+function buildWelcomeEmail(name: string) {
+  return `
+Hello ${name} 👋,
+
+🎉 Your phone number has been successfully verified!
+
+Welcome to **SHG Portal** — we’re really glad to have you with us 💚
+
+SHG Portal is designed to help you:
+• Track your savings and contributions  
+• Manage loans transparently  
+• Stay connected with your group  
+• Grow financially with confidence  
+
+If you ever need help, our AI assistant is always there to guide you 🤖
+
+Wishing you a great journey ahead!
+
+Warm regards,  
+**Team SHG Portal**
+`;
+}
+
+async function sendWelcomeEmail(email: string, name: string) {
+  try {
+    await fetch("http://localhost:5001/send-email", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        to: email,
+        subject: "Welcome to SHG Portal",
+        body:buildWelcomeEmail(name),
+          
+      }),
+    });
+  } catch (err) {
+    console.error("Email failed", err);
+  }
+}
 
   const navigationItems = [
     { id: "dashboard" as Page, label: "Dashboard", icon: Home },
@@ -284,7 +327,10 @@ if (appView === "verify-phone") {
 <VerifyPhone
   uid={authData?.uid || ""}
   phone={authData?.phoneNumber || ""}
-  onVerified={() => {
+  onVerified={async() => {
+    await sendWelcomeEmail(authData?.email || authData?.phoneNumber || "", authData?.name || "");
+
+    // 🔹 CONTINUE NORMAL FLOW
     setAppView("member-dashboard");
   }}
 />

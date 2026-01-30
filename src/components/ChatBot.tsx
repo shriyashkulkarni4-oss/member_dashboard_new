@@ -1,166 +1,7 @@
-// // import { useState } from "react";
-// // import { askGemini } from "../utils/gemini";
-// // import { MessageCircle, X } from "lucide-react";
-// // import { Card } from "./ui/card";
-// // import { Input } from "./ui/input";
-// // import { Button } from "./ui/button";
-
-// // interface Message {
-// //   sender: "user" | "bot";
-// //   text: string;
-// // }
-
-// // export function Chatbot() {
-// //   const [open, setOpen] = useState(false);
-// //   const [messages, setMessages] = useState<Message[]>([
-// //     { sender: "bot", text: "Hi 👋 How can I help you today?" },
-// //   ]);
-// //   const [input, setInput] = useState("");
-// //   const [loading, setLoading] = useState(false);
-
-// //   const sendMessage = async () => {
-// //     if (!input.trim()) return;
-
-// //     const userMsg: Message = { sender: "user", text: input };
-// //     setMessages((prev) => [...prev, userMsg]);
-// //     setInput("");
-// //     setLoading(true);
-
-// //     const reply = await askGemini(input);
-
-// //     setMessages((prev) => [
-// //       ...prev,
-// //       { sender: "bot", text: reply },
-// //     ]);
-
-// //     setLoading(false);
-// //   };
-
-// //   return (
-// //     <>
-// //       {/* Chat Window */}
-// //       {open && (
-// //         <div className="fixed bottom-20 right-6 w-80 z-50">
-// //           <Card className="flex flex-col h-[420px] shadow-xl">
-// //             {/* Header */}
-// //             <div className="flex items-center justify-between p-3 border-b">
-// //               <span className="font-semibold">AI Assistant</span>
-// //               <X
-// //                 className="cursor-pointer"
-// //                 onClick={() => setOpen(false)}
-// //               />
-// //             </div>
-
-// //             {/* Messages */}
-// //             <div className="flex-1 overflow-y-auto p-3 space-y-2 text-sm">
-// //               {messages.map((m, i) => (
-// //                 <div
-// //                   key={i}
-// //                   className={`p-2 rounded-lg max-w-[80%] ${
-// //                     m.sender === "user"
-// //                       ? "bg-teal-600 text-white ml-auto"
-// //                       : "bg-gray-100 text-gray-900"
-// //                   }`}
-// //                 >
-// //                   {m.text}
-// //                 </div>
-// //               ))}
-// //               {loading && (
-// //                 <div className="text-gray-500 text-xs">Typing...</div>
-// //               )}
-// //             </div>
-
-// //             {/* Input */}
-// //             <div className="p-2 border-t flex gap-2">
-// //               <Input
-// //                 value={input}
-// //                 placeholder="Ask something..."
-// //                 onChange={(e) => setInput(e.target.value)}
-// //                 onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-// //               />
-// //               <Button onClick={sendMessage}>Send</Button>
-// //             </div>
-// //           </Card>
-// //         </div>
-// //       )}
-
-// //       {/* Floating Button */}
-// //       <button
-// //         onClick={() => setOpen(!open)}
-// //         className="fixed bottom-6 right-6 w-14 h-14 rounded-full bg-teal-600 text-white flex items-center justify-center shadow-lg hover:bg-teal-700 z-50"
-// //       >
-// //         <MessageCircle />
-// //       </button>
-// //     </>
-// //   );
-// // }
-// import { useState } from "react";
-// import { MessageCircle, X } from "lucide-react";
-
-// export function Chatbot() {
-//   const [open, setOpen] = useState(false);
-
-//   return (
-//     <>
-//       {open && (
-//         <div
-//           style={{
-//             position: "fixed",
-//             bottom: "90px",
-//             right: "20px",
-//             width: "300px",
-//             height: "400px",
-//             background: "white",
-//             border: "1px solid #ddd",
-//             borderRadius: "10px",
-//             zIndex: 999999,
-//           }}
-//         >
-//           <div
-//             style={{
-//               padding: "10px",
-//               borderBottom: "1px solid #ddd",
-//               display: "flex",
-//               justifyContent: "space-between",
-//             }}
-//           >
-//             <strong>AI Assistant</strong>
-//             <X onClick={() => setOpen(false)} style={{ cursor: "pointer" }} />
-//           </div>
-
-//           <div style={{ padding: "10px" }}>
-//             Chat is working 👍
-//           </div>
-//         </div>
-//       )}
-
-//       <button
-//         onClick={() => setOpen(!open)}
-//         style={{
-//           position: "fixed",
-//           bottom: "20px",
-//           right: "20px",
-//           width: "56px",
-//           height: "56px",
-//           borderRadius: "50%",
-//           background: "#0d9488",
-//           color: "white",
-//           border: "none",
-//           zIndex: 999999,
-//           cursor: "pointer",
-//         }}
-//       >
-//         <MessageCircle />
-//       </button>
-//     </>
-//   );
-// }
 import { useState } from "react";
-import { askGemini } from "../utils/gemini";
+import { createPortal } from "react-dom";
 import { MessageCircle, X } from "lucide-react";
-import { Card } from "./ui/card";
-import { Input } from "./ui/input";
-import { Button } from "./ui/button";
+import { askGemini } from "../utils/gemini";
 
 interface Message {
   sender: "user" | "bot";
@@ -182,60 +23,155 @@ export function Chatbot() {
     setInput("");
     setLoading(true);
 
-    const reply = await askGemini(input);
-
-    setMessages((prev) => [...prev, { sender: "bot", text: reply }]);
-    setLoading(false);
+    try {
+      const reply = await askGemini(input);
+      setMessages((prev) => [...prev, { sender: "bot", text: reply }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { sender: "bot", text: "Something went wrong 😕" },
+      ]);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  return (
+  if (typeof window === "undefined") return null;
+
+  return createPortal(
     <>
+      {/* CHAT WINDOW */}
       {open && (
-        <div className="fixed bottom-24 right-6 w-80 z-[999999] pointer-events-auto">
-          <Card className="flex flex-col h-[420px] shadow-xl">
-            <div className="flex items-center justify-between p-3 border-b">
-              <span className="font-semibold">AI Assistant</span>
-              <X className="cursor-pointer" onClick={() => setOpen(false)} />
-            </div>
+        <div
+          style={{
+            position: "fixed",
+            bottom: 96,
+            right: 24,
+            width: 320,
+            height: 420,
+            backgroundColor: "#ffffff",
+            borderRadius: 12,
+            boxShadow: "0 20px 40px rgba(0,0,0,0.2)",
+            display: "flex",
+            flexDirection: "column",
+            zIndex: 9999999,
+          }}
+        >
+          {/* HEADER */}
+          <div
+            style={{
+              padding: "12px",
+              borderBottom: "1px solid #e5e7eb",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              fontWeight: 600,
+            }}
+          >
+            AI Assistant
+            <X
+              size={18}
+              style={{ cursor: "pointer" }}
+              onClick={() => setOpen(false)}
+            />
+          </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 text-sm">
-              {messages.map((m, i) => (
-                <div
-                  key={i}
-                  className={`p-2 rounded-lg max-w-[80%] ${
-                    m.sender === "user"
-                      ? "bg-teal-600 text-white ml-auto"
-                      : "bg-gray-100 text-gray-900"
-                  }`}
-                >
-                  {m.text}
-                </div>
-              ))}
-              {loading && <div className="text-xs text-gray-400">Typing...</div>}
-            </div>
+          {/* MESSAGES */}
+          <div
+            style={{
+              flex: 1,
+              padding: "12px",
+              overflowY: "auto",
+              fontSize: 14,
+            }}
+          >
+            {messages.map((m, i) => (
+              <div
+                key={i}
+                style={{
+                  maxWidth: "80%",
+                  marginBottom: 8,
+                  padding: "8px 10px",
+                  borderRadius: 8,
+                  alignSelf: m.sender === "user" ? "flex-end" : "flex-start",
+                  backgroundColor:
+                    m.sender === "user" ? "#0d9488" : "#f3f4f6",
+                  color: m.sender === "user" ? "#ffffff" : "#111827",
+                }}
+              >
+                {m.text}
+              </div>
+            ))}
+            {loading && (
+              <div style={{ fontSize: 12, color: "#6b7280" }}>
+                Typing...
+              </div>
+            )}
+          </div>
 
-            <div className="p-2 border-t flex gap-2">
-              <Input
-                value={input}
-                placeholder="Ask something..."
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-              />
-              <Button onClick={sendMessage}>Send</Button>
-            </div>
-          </Card>
+          {/* INPUT */}
+          <div
+            style={{
+              padding: 8,
+              borderTop: "1px solid #e5e7eb",
+              display: "flex",
+              gap: 8,
+            }}
+          >
+            <input
+              value={input}
+              placeholder="Ask something..."
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+              style={{
+                flex: 1,
+                padding: "8px 10px",
+                borderRadius: 6,
+                border: "1px solid #d1d5db",
+                outline: "none",
+              }}
+            />
+            <button
+              onClick={sendMessage}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 6,
+                backgroundColor: "#0d9488",
+                color: "#ffffff",
+                border: "none",
+                cursor: "pointer",
+              }}
+            >
+              Send
+            </button>
+          </div>
         </div>
       )}
 
+      {/* FLOATING BUTTON */}
       <button
         onClick={() => setOpen(!open)}
-        className="fixed bottom-6 right-6 w-14 h-14 rounded-full 
-                   bg-teal-600 text-white flex items-center 
-                   justify-center shadow-lg hover:bg-teal-700 
-                   z-[999999] pointer-events-auto"
+        style={{
+          position: "fixed",
+          bottom: 24,
+          right: 24,
+          width: 56,
+          height: 56,
+          borderRadius: "50%",
+          backgroundColor: "#0d9488",
+          color: "#ffffff",
+          border: "none",
+          cursor: "pointer",
+          boxShadow: "0 10px 20px rgba(0,0,0,0.25)",
+          zIndex: 9999999,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
       >
         <MessageCircle />
       </button>
-    </>
+    </>,
+    document.body
   );
 }
