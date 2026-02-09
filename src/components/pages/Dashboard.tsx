@@ -351,7 +351,7 @@ useEffect(() => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-gray-600">Group Rank</p>
-                <p className="text-2xl text-gray-900">3rd of {memberData.groupStats.totalMembers}</p>
+                <p className="text-2xl text-gray-900">2nd of {2}</p>
               </div>
               <div className="w-12 h-12 rounded-full bg-orange-100 flex items-center justify-center">
                 <Users className="w-6 h-6 text-orange-600" />

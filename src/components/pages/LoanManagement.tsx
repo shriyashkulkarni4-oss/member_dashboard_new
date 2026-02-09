@@ -55,6 +55,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   const [amount, setAmount] = useState("");
   const [status, setStatus] = useState("");
   const [successPay, setPay] = useState(0);
+  const [totalContributed, setTotalContributed] = useState(0);
 
   const [repayments, setRepayments] = useState<any[]>([]);
 
@@ -111,6 +112,36 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
   const getCurrentEmiIndex = (dueDates: any[]) => {
     return dueDates.findIndex((d) => d.paid === false);
   };
+
+  function getTrustMultiplier(score: number) {
+  if (score < 40) return 0;        // ❌ No loan
+  if (score < 55) return 1.5;
+  if (score < 70) return 2.0;
+  if (score < 80) return 2.5;
+  if (score < 90) return 3.0;
+  return 3.5;
+}
+
+
+const BASE_CAP = 90000; // SHG safety cap
+
+function calculateEligibleAmount(
+  savings: number,
+  trustScore: number,
+  // activeLoanBalance: number
+) {
+  const multiplier = getTrustMultiplier(trustScore);
+
+  const trustLimit = savings * multiplier;
+  // const netLimit = trustLimit - activeLoanBalance;
+
+  return Math.max(
+    0,
+    Math.min(BASE_CAP, trustLimit)
+  );
+}
+
+
 
   const markEmiPaid = async (loanId: string, emiAmount: number, hash: string) => {
     const loanRef = doc(db, "ShgGroups", shgId!, "loans", loanId);
@@ -241,6 +272,42 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
 
     return () => unsub();
   }, [shgId, uid]);
+
+
+    useEffect(() => {
+  if (!shgId || !uid) return;
+
+  const fetchTotalContributed = async () => {
+    let total = 0;
+
+    const roundsSnap = await getDocs(
+      collection(db, "ShgGroups", shgId, "monthlyRounds")
+    );
+
+    for (const roundDoc of roundsSnap.docs) {
+      const contribRef = collection(
+        db,
+        "ShgGroups",
+        shgId,
+        "monthlyRounds",
+        roundDoc.id,
+        "contributions"
+      );
+
+      const contribSnap = await getDocs(contribRef);
+
+      contribSnap.forEach((c) => {
+        if (c.id === uid) {
+          total += c.data().amountPaid || 0;
+        }
+      });
+    }
+
+    setTotalContributed(total);
+  };
+
+  fetchTotalContributed();
+}, [shgId, uid]);
 
 
   const loadRepayments = async () => {
@@ -519,10 +586,11 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
                     type="number"
                     placeholder="20000"
                     value={loanApplication.amount}
+                      max={calculateEligibleAmount(totalContributed,trustScore)}
                     onChange={(e) => setLoanApplication({ ...loanApplication, amount: e.target.value })}
                   />
                   <p className="text-xs text-gray-500">
-                    You are eligible for up to ₹{eligibleAmount.toLocaleString('en-IN')}
+                    You are eligible for up to ₹{calculateEligibleAmount(totalContributed,trustScore)}
                   </p>
                 </div>
                 <div className="space-y-2">
@@ -593,7 +661,7 @@ export function LoanManagement({ loans, trustScore, savings }: LoanManagementPro
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
               <p className="text-sm text-gray-600 mb-1">Maximum Eligible Amount</p>
-              <p className="text-3xl text-teal-600">₹{eligibleAmount.toLocaleString('en-IN')}</p>
+              <p className="text-3xl text-teal-600">₹{calculateEligibleAmount(totalContributed,trustScore)}</p>
               <p className="text-xs text-gray-500 mt-1">Based on your savings and trust score</p>
             </div>
             <div>
